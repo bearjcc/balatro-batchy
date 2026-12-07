@@ -2,12 +2,14 @@ local fold_math = nil
 local allowlist = nil
 local guards = nil
 local presentation = nil
+local block_fold = nil
 
 function BalatroFast.batch_install(lib)
     fold_math = lib.fold_math
     allowlist = lib.allowlist
     guards = lib.guards
     presentation = lib.presentation
+    block_fold = lib.block_fold
 
     BalatroFast._orig_score_card = SMODS.score_card
     BalatroFast._orig_calc_effect = SMODS.calculate_individual_effect
@@ -28,64 +30,16 @@ function BalatroFast.batch_install(lib)
     end
 end
 
-local function all_effects_batchable(effects)
-    for _, effect_table in ipairs(effects) do
-        local ej = effect_table.jokers
-        if ej and next(ej) and ej.card then
-            if not allowlist.can_batch_card(ej.card, BalatroFast._fold_context) then
-                return false
-            end
-        end
+function BalatroFast.apply_folded_block(ops, times, scored_card)
+    local c0, m0 = hand_chips, mult
+    local fc, fm = block_fold.fold_block(ops, times, c0, m0)
+    if not fc then return false end
+    hand_chips = mod_chips(fc)
+    mult = mod_mult(fm)
+    if presentation.summarise then
+        presentation.summarise("Folded block", times)
     end
     return true
-end
-
-local function multiply_effect_table(effect_table, times)
-    local out = {}
-    for k, v in pairs(effect_table) do
-        if type(v) == "table" then
-            local copy = {}
-            for kk, vv in pairs(v) do copy[kk] = vv end
-            if k == "jokers" and v.card and allowlist.can_batch_card(v.card, BalatroFast._fold_context) then
-                local foldable = {
-                    chip_mod = true, mult_mod = true, h_chips = true, h_mult = true,
-                    x_mult = true, xmult = true, Xmult_mod = true, x_chips = true, xchips = true, Xchip_mod = true,
-                    emult = true, echips = true, Emult_mod = true, Echip_mod = true,
-                }
-                for score_key, amt in pairs(copy) do
-                    if foldable[score_key] and type(amt) == "number" and allowlist.can_fold_effect(copy, score_key, v.card) then
-                        copy[score_key] = fold_math.fold_key(score_key, amt, times)
-                        copy.remove_default_message = true
-                    end
-                end
-            end
-            out[k] = copy
-        else
-            out[k] = v
-        end
-    end
-    return out
-end
-
-function BalatroFast.trigger_effects_folded(effects, card, times)
-    if not times or times <= 1 then
-        return SMODS.trigger_effects(effects, card)
-    end
-    local patched = {}
-    for _, et in ipairs(effects) do
-        patched[#patched + 1] = multiply_effect_table(et, times)
-    end
-    for _, et in ipairs(effects) do
-        if et.jokers then
-            for score_key, amt in pairs(et.jokers) do
-                if allowlist.can_fold_effect(et.jokers, score_key, et.jokers.card) then
-                    presentation.summarise(score_key, times)
-                    break
-                end
-            end
-        end
-    end
-    return SMODS.trigger_effects(patched, card)
 end
 
 function BalatroFast.score_card_batched(card, context)
@@ -137,8 +91,8 @@ function BalatroFast.score_card_batched(card, context)
 
             local times = #reps
             local min_r = BalatroFast.config.min_reps_to_batch or 4
-            if times >= min_r and all_effects_batchable(effects) then
-                flags = BalatroFast.trigger_effects_folded(effects, card, times)
+            local ops = block_fold.extract_ops_from_effects(effects, card, context, allowlist)
+            if times >= min_r and ops and BalatroFast.apply_folded_block(ops, times, card) then
                 folded_fast = true
                 j = #reps + 1
             end

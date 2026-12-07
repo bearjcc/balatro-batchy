@@ -28,6 +28,7 @@ package.loaded["balatro_fast.lib.fold_math"] = load_lib("fold_math")
 package.loaded["balatro_fast.lib.guards"] = load_lib("guards")
 package.loaded["balatro_fast.lib.presentation"] = load_lib("presentation")
 package.loaded["balatro_fast.lib.allowlist"] = load_lib("allowlist")
+package.loaded["balatro_fast.lib.block_fold"] = load_lib("block_fold")
 
 local allowlist = package.loaded["balatro_fast.lib.allowlist"]
 allowlist.load_pack("vanilla", load_lib("allowlist_vanilla"))
@@ -38,6 +39,7 @@ local lib = {
     allowlist = allowlist,
     guards = package.loaded["balatro_fast.lib.guards"],
     presentation = package.loaded["balatro_fast.lib.presentation"],
+    block_fold = package.loaded["balatro_fast.lib.block_fold"],
 }
 
 SMODS.load_file("lib/batch.lua")()
