@@ -4,7 +4,7 @@ Steamodded + Lovely mod for **Bear** (private): speeds up retrigger-heavy scorin
 
 ## Status
 
-MVP batching hooks `SMODS.score_card` when repetition count ≥ `min_reps_to_batch` and returned joker effects are allowlisted-pure for that context. Fold rules match the research pack (`N×+m → +N·m`, `N××m → ×m^N`, `N×^p → ^p^N`) via `lib/fold_math.lua` (Amulet `to_big` when present).
+MVP batching hooks **`SMODS.score_card` only** (one played or held card per call). After `calculate_repetitions`, if the same card’s full evaluation block (card ops + joker **individual** reactions, in trigger order) is allowlisted and repeats **N** times back-to-back, it folds that block with **`affine_pow`** on chips and mult separately (`lib/block_fold.lua`). Never merges across cards, the held pass, or `joker_main`. Retrigger sources (red seal, Hack, M Stack, …) only extend **N**; they are not score ops in the block. Amulet `to_big` when present.
 
 ## Batched vs not
 
@@ -14,18 +14,17 @@ See `lib/allowlist_vanilla.lua` and `lib/allowlist_cryptid.lua` (each entry has 
 
 Summary:
 
-- Vanilla: hand-type +mult/+chips jokers (Jolly, Sly, …), suit/face chip/mult jokers, Hack / Sock and Buskin / Dusk retriggers, red seal, foil/holo/polychrome, glass/steel/bonus/mult enhancements, Cavendish, Blueprint/Brainstorm (with depth guards), many static +mult jokers.
-- Cryptid (subset, verified for scoring ops): M Stack, Iterum, Chad, Canvas, Loopy, Primus, Exponentia (closed-form path), Crustulum, Astral/Mosaic editions, etc.
+- **Block fold** (inside one `score_card` repetition run): enhancements, editions, individual jokers, static +/×/^ ops in trigger order (`role = block`).
+- **Retrigger-only** (`role = retrigger`): Hack, Dusk, red seal, M Stack, Iterum, Chad, Canvas, Loopy (change **N** only).
 
 ### Not batched (always full loop)
 
 - Anything **not** in the allowlists
-- `ordered` / `sampled` entries (e.g. Ceremonial, Lucky, Cryptid Glitched)
-- Create/destroy, shop, blind modifiers, code cards, forcetrigger branches
-- Mixed hands where some jokers return non-allowlisted effects on the same trigger
-- When Blueprint/retrigger depth guards trip: falls back to vanilla `score_card`
-
-Closed-form scalers (Ride the Bus, Green Joker, Exponentia) are listed but **full closed-form folding in-loop is partial**; they fall back unless effects stay pure across reps.
+- Copy jokers (Blueprint, Brainstorm): removed; not proven exact per block
+- Crustulum, Exponentia, Ride the Bus, Green Joker: scaling / separate passes
+- Any block containing a non-allowlisted joker effect (`extract_ops` rejects)
+- `joker_main` pass, other cards, held pass (separate `score_card` calls; order preserved)
+- Blueprint depth / joker-retrigger guards: falls back to vanilla `score_card`
 
 ## Config
 
@@ -56,6 +55,8 @@ Reference clones live in `sources/` (gitignored): Steamodded, Cryptid, Amulet, v
 ```
 luajit tests/run.lua
 ```
+
+(205 tests: per-allowlist block fold vs unfold, mixed +/×, ^, extract + non-allowlisted guard.)
 
 Research uploads mirrored in `docs/research/` (catalogue + schema notes).
 
