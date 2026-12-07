@@ -29,7 +29,7 @@ Each line is appended to `balatro_fast_bench.log` with ISO time, scenario id, se
 
 ### Mod config UI
 
-**Mods > Balatro Fast > Config**: bench buttons run the same scenarios (timing only; log line still written).
+**Mods > Balatro Fast > Config**: toggle batching and presentation. Scenario runs are via DebugPlus console (or extend `bench/runner.lua`).
 
 ### Workflow (A/B)
 
@@ -40,7 +40,7 @@ Each line is appended to `balatro_fast_bench.log` with ISO time, scenario id, se
 5. `bfast_bench suite` again
 6. Diff `balatro_fast_bench.log` for matching `scenario=` and `seed=` rows.
 
-Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison; batching still wins with anims on, but UI noise dominates.
+Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. On vanilla 1.0.1o, each scored effect still queues `update_hand_text` / `card_eval_status_text` with roughly **0.6–0.8 s** blocking delays (see `docs/scoring-hot-path.md`); with anims on, wall time is dominated by the event queue, not chip math. Compare batch on/off with **instant / no-anims** first, then repeat with full presentation to measure perceived lag.
 
 ## Named scenarios (seeded)
 

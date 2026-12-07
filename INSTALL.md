@@ -2,10 +2,12 @@
 
 Requires:
 
-- Balatro (Steam), owned by you
-- [Lovely injector](https://github.com/ethangreen-dev/lovely-injector) in the Balatro install folder
-- [Steamodded](https://github.com/Steamodded/smods) in `%APPDATA%\Balatro\Mods`
-- Cryptid + Amulet if you run Cryptid bench scenarios (recommended for batching stress tests)
+- Balatro (Steam) 1.0.1o-FULL or compatible
+- [Lovely injector](https://github.com/ethangreen-dev/lovely-injector) (e.g. winmm.dll 0.10.x) in the game folder
+- [Steamodded](https://github.com/Steamodded/smods) in `%APPDATA%\Balatro\Mods` (**required**; BalatroFast does not load without it)
+- [Amulet](https://github.com/frostice482/amulet) then [Cryptid](https://github.com/SpectralPack/Cryptid) if you want Cryptid bench scenarios and the retrigger stacks the mod targets
+
+Lovely alone (e.g. only BMM-Compat in Mods) is not enough. Suggested install order: Steamodded -> Amulet -> Cryptid -> BalatroFast -> optional DebugPlus.
 
 ## Mod folder
 
