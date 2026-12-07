@@ -1,0 +1,14 @@
+[manifest]
+version = "1.0.0"
+priority = 0
+
+# Ensure SMODS.score_card is present before we wrap it in balatro_fast.lua (load order).
+[[patches]]
+[patches.pattern]
+target = '=[SMODS "src/utils.lua"]'
+pattern = 'function SMODS.score_card(card, context)'
+position = 'before'
+match_indent = true
+payload = '''
+-- balatro_fast: wrapper installed from balatro_fast.lua after Steamodded loads
+'''

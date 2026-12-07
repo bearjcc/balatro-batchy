@@ -1,0 +1,5 @@
+sources/
+.tools/
+bench/saves/
+*.zip
+.DS_Store
