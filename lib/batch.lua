@@ -69,6 +69,7 @@ end
 function Batchy.hand_scoring_boundary_reset()
     presentation.force_restore_ui()
     Batchy._fold_context = nil
+    Batchy._rep_peek_cache = nil
     Batchy.sync_scoring_parameters()
 end
 
@@ -131,6 +132,11 @@ local function begin_hand()
             "hand_start dollars=%s round_chips=%s batch=%s",
             tostring(G.GAME.dollars), tostring(G.GAME.chips),
             tostring(Batchy.config and Batchy.config.enable_batching))
+    end
+    if Batchy._bench_active and type(Batchy._bench_log_fp) == "function" then
+        local lbl = string.format("FINGERPRINT score scenario=%s batch=%s",
+            tostring(Batchy._bench_scenario), tostring(Batchy._bench_batch))
+        Batchy._bench_log_fp(lbl)
     end
 end
 
@@ -333,23 +339,28 @@ function Batchy.score_card_batched(card, context)
 
             local folded, reject = false, nil
             local ops
+            local rep_peek = nil
             if reps[j] == 1 then
                 ops, reject = block_fold.extract_ops_from_effects(effects, card, context, allowlist)
                 if ops and st then st.candidates = st.candidates + 1 end
                 if ops then
                     local peek = { 1 }
                     fill_reps(peek, effects, false)
+                    rep_peek = peek
                     local ntrig = Batchy.trigger_count(peek)
                     if ntrig >= min_r then
                         if not block_fold.reps_inert(peek) then
                             reject = "repetition entries have effects"
                         elseif Batchy.apply_folded_block(ops, ntrig, card) then
-                            fill_reps(reps, effects, true)
-                            folded = true
+                            for i = 2, #peek do reps[#reps + 1] = peek[i] end
                             if st then
+                                local n = Batchy.trigger_count(peek)
+                                st.triggers = st.triggers + n
+                                if n > 1 then st.multi = st.multi + 1 end
                                 st.folded = st.folded + 1
                                 st.folded_reps = st.folded_reps + ntrig
                             end
+                            folded = true
                         else
                             reject = "fold refused (non-affine ops)"
                         end
@@ -366,7 +377,16 @@ function Batchy.score_card_batched(card, context)
                 local flags = SMODS.trigger_effects(effects, card)
                 context[ind_k] = nil
                 if reps[j] == 1 and flags.calculated then
-                    fill_reps(reps, effects, true)
+                    if rep_peek then
+                        for i = 2, #rep_peek do reps[#reps + 1] = rep_peek[i] end
+                        if st then
+                            local n = Batchy.trigger_count(rep_peek)
+                            st.triggers = st.triggers + n
+                            if n > 1 then st.multi = st.multi + 1 end
+                        end
+                    else
+                        fill_reps(reps, effects, true)
+                    end
                     if Batchy.trigger_count(reps) >= min_r then
                         if st then
                             local why = reject or "no scoring ops"

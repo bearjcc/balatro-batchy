@@ -40,6 +40,29 @@ end
 local bench_state = load_bench_state()
 M.bench_state = bench_state
 
+local function load_bench_fingerprint()
+    local tried = {}
+    local function go(base)
+        if not base or tried[base] then return end
+        tried[base] = true
+        local f = loadfile(base .. "bench/fingerprint.lua")
+        if f then return f() end
+    end
+    if Batchy and Batchy.path then
+        local m = go(Batchy.path)
+        if m then return m end
+    end
+    local f = loadfile("bench/fingerprint.lua")
+    if f then return f() end
+    return nil
+end
+local bench_fingerprint = load_bench_fingerprint()
+
+function M.log_fingerprint(label)
+    if not bench_fingerprint then return end
+    for _, line in ipairs(bench_fingerprint.build(label)) do log_line(line) end
+end
+
 local function info(msg)
     if type(sendInfoMessage) == "function" then sendInfoMessage(msg, "Batchy") else print(msg) end
 end
@@ -319,6 +342,12 @@ local function finish(state, msg)
     if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
         Talisman.config_file.disable_anims = state.restore_anims
     end
+    if Batchy then
+        Batchy._bench_active = nil
+        Batchy._bench_log_fp = nil
+        Batchy._bench_scenario = nil
+        Batchy._bench_batch = nil
+    end
     if state.mismatches and state.mismatches > 0 then
         msg = string.format("%s  !! %d MISMATCH (batched score differs from vanilla) !!", msg, state.mismatches)
     end
@@ -471,6 +500,11 @@ local function step()
         Batchy.ui.status = status
         log_line(string.format("START scenario=%s | batch=%s | start_dollars=%s | run %d/%d",
             job.name, batch_lbl, tostring(s.start_dollars), s.i, #s.jobs))
+        Batchy._bench_active = true
+        Batchy._bench_scenario = job.name
+        Batchy._bench_batch = job.batch
+        Batchy._bench_log_fp = M.log_fingerprint
+        M.log_fingerprint("FINGERPRINT start scenario=" .. job.name .. " batch=" .. batch_lbl)
         M.notify(status)
         G.FUNCS.play_cards_from_highlighted()
         return false

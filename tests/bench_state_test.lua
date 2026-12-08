@@ -47,6 +47,22 @@ return function(T)
     check(G.GAME.selected_back:calculate() == "black", "selected_back methods intact after restore")
     check(G.GAME.dollars == 5, "restore dollars with live objects present")
 
+    _G.G = {
+        jokers = { config = { card_limit = 5 } },
+        hand = { config = { card_limit = 8 } },
+        consumeables = { config = { card_limit = 2 } },
+        play = { config = { card_limit = 5 } },
+        discard = { config = { card_limit = 500 } },
+        deck = { config = { card_limit = 52 } },
+        GAME = { hands = {}, dollars = 0 },
+    }
+    snap = st.capture()
+    G.jokers.config.card_limit = 50
+    G.hand.config.card_limit = 50
+    st.restore(snap)
+    check(G.jokers.config.card_limit == 5, "restore jokers card_limit (stencil slots)")
+    check(G.hand.config.card_limit == 8, "restore hand card_limit after held scenarios")
+
     _G.G = { GAME = {
         hands = { ["Five of a Kind"] = { level = 1, mult = 8, chips = 120 } },
         pseudorandom = { seed = "OLDBENCH", hashed_seed = 0.5, shop = 0.77 },

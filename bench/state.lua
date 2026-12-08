@@ -51,9 +51,31 @@ local function snapshot_value(value, seen)
     return M.copy_plain(value, seen)
 end
 
+local AREA_LIMIT_KEYS = { "jokers", "hand", "consumeables", "play", "discard", "deck" }
+
+local function capture_area_limits()
+    local lim = {}
+    if not G then return lim end
+    for _, name in ipairs(AREA_LIMIT_KEYS) do
+        local a = G[name]
+        if a and a.config and type(a.config.card_limit) == "number" then
+            lim[name] = a.config.card_limit
+        end
+    end
+    return lim
+end
+
+local function restore_area_limits(lim)
+    if not lim or not G then return end
+    for name, n in pairs(lim) do
+        local a = G[name]
+        if a and a.config then a.config.card_limit = n end
+    end
+end
+
 function M.capture()
     if not (G and G.GAME) then return nil end
-    local snap = { game = {} }
+    local snap = { game = {}, area_limits = capture_area_limits() }
     for k, v in pairs(G.GAME) do
         if not is_excluded_key(k) and type(v) ~= "function" then
             local sv = snapshot_value(v)
@@ -86,6 +108,7 @@ end
 
 function M.restore(snap)
     if not snap or not (G and G.GAME) then return end
+    if snap.area_limits then restore_area_limits(snap.area_limits) end
     if snap.game then
         for k, v in pairs(snap.game) do
             if is_excluded_key(k) then goto continue end

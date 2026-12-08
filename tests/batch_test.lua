@@ -426,6 +426,29 @@ return function(T)
         same(ref, snapshot(), "S canvas-like after heavy fold + boundary reset")
     end
 
+    -- R2: fold peek must not call calculate_repetitions twice when the hand does not fold.
+    do
+        local calc_calls = 0
+        local function card() return { config = { center = { key = "c_base" } } } end
+        local ctx = { cardarea = "play" }
+        new_world({ n = 1, jokers = {} })
+        _G.eval_card = function(c, cctx)
+            if cctx.main_scoring then
+                return { enhancement = { x_mult = 1.5, scored_card = c } }
+            end
+            return {}
+        end
+        SMODS.calculate_card_areas = function() end
+        SMODS.calculate_repetitions = function(c, cctx, reps)
+            calc_calls = calc_calls + 1
+        end
+        Batchy.config.enable_batching = true
+        Batchy.config.min_reps_to_batch = 2
+        calc_calls = 0
+        SMODS.score_card(card(), ctx)
+        check(calc_calls == 1, "batched peek reuses reps (calculate_repetitions called once, got " .. calc_calls .. ")")
+    end
+
     -- R: held-in-hand steel + Mime retriggers fold like played-card blocks.
     do
         local function steel_card()
