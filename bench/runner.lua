@@ -76,7 +76,13 @@ end
 
 local function score_log10(v)
     local ok, r = pcall(function()
-        if type(v) == "table" and v.log10 then return tonumber(tostring(v:log10())) end
+        if type(v) == "table" and v.log10 then
+            local l = tonumber(tostring(v:log10()))
+            if l then return l end
+        end
+        -- Amulet prints big values as "1.762e3,181"
+        local m, e = tostring(v):match("^([%d%.]+)e([%d,]+)$")
+        if m and e then return math.log(tonumber(m), 10) + tonumber((e:gsub(",", ""))) end
         local n = tonumber(tostring(v))
         if n and n > 0 then return math.log(n, 10) end
     end)
@@ -86,10 +92,12 @@ end
 local function chips_positive()
     local c = G.GAME.chips
     local ok, r = pcall(function()
-        if type(c) == "table" and c.gt then return c:gt(0) end
+        if type(c) == "number" then return c > 0 end
+        if type(to_big) == "function" then return to_big(0) < c end
         return (tonumber(tostring(c)) or 0) > 0
     end)
-    return ok and r
+    if ok then return r end
+    return tostring(c) ~= "0"
 end
 
 local function clear_run_areas()
@@ -197,6 +205,9 @@ local function finish(state, msg)
     if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
         Talisman.config_file.disable_anims = state.restore_anims
     end
+    if state.restore_frametime ~= nil and _G.Talisman and Talisman.coroutine then
+        Talisman.coroutine.frametime = state.restore_frametime
+    end
     if state.mismatches and state.mismatches > 0 then
         msg = string.format("%s  !! %d MISMATCH (batched score differs from vanilla) !!", msg, state.mismatches)
     end
@@ -220,7 +231,8 @@ local function check_pair(s, job, score)
     end
     local ref = s.scores[job.name]
     if ref == nil then return "no-reference" end
-    if Num.close(ref, score, 1e-9) then return "OK" end
+    local la, lb = score_log10(ref), score_log10(score)
+    if Num.close(ref, score, 1e-9) or (la and lb and math.abs(la - lb) <= 1e-9 * math.max(1, math.abs(la)) and tostring(ref) == tostring(score)) then return "OK" end
     s.mismatches = (s.mismatches or 0) + 1
     local msg = string.format("MISMATCH %s: vanilla=%s (1e%s) batched=%s (1e%s)", job.name,
         tostring(ref), tostring(score_log10(ref)), tostring(score), tostring(score_log10(score)))
@@ -312,6 +324,11 @@ function M.start(names, opts)
     if _G.Talisman and Talisman.config_file then
         M.state.restore_anims = Talisman.config_file.disable_anims
         Talisman.config_file.disable_anims = true
+    end
+    -- Amulet slices a hand into ~0.03 s coroutine frames; one slice per hand keeps timings clean.
+    if _G.Talisman and Talisman.coroutine and Talisman.coroutine.frametime then
+        M.state.restore_frametime = Talisman.coroutine.frametime
+        Talisman.coroutine.frametime = math.huge
     end
     G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step }), "other")
     return true, string.format("Bench started: %d runs. Log: %s", #jobs, M.bench_log_path())

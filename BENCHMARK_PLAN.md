@@ -124,3 +124,6 @@ luajit tests/run.lua
 ```
 
 Fold maths and allowlist hooks are covered; in-game bench is still required for end-to-end timing.
+## Amulet's scoring coroutine
+
+Amulet (Talisman) runs `evaluate_play` inside a coroutine that yields every ~0.03 s. A wrapper around `G.FUNCS.evaluate_play` therefore only sees the first slice of a long hand (this made `eval_s` read ~0.03 s and `scored_cards=1` in early bench logs). Batchy now wraps the globals `evaluate_play_intro` / `evaluate_play_after` that Amulet's patched `evaluate_play` calls at the start and end of the whole hand, so stats and `eval_s` cover the full hand (wall time, including any yields). While a bench runs, Amulet's `coroutine.frametime` is raised so a hand is scored in a single slice, then restored.

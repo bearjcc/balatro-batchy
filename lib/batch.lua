@@ -54,26 +54,53 @@ function Batchy.hand_summary(st, cfg, seconds)
         seconds or 0, reject_summary(st.rejects))
 end
 
--- Wrap G.FUNCS.evaluate_play once: per-hand stats, one summary line, timing.
+local function begin_hand()
+    Batchy.stats = new_stats()
+    Batchy._hand_t0 = now()
+end
+
+local function end_hand()
+    local st = Batchy.stats
+    if not st then return end
+    local dt = now() - (Batchy._hand_t0 or now())
+    Batchy.stats = nil
+    Batchy.hand_seq = (Batchy.hand_seq or 0) + 1
+    st.seconds = dt
+    st.seq = Batchy.hand_seq
+    st.summary = Batchy.hand_summary(st, Batchy.config, dt)
+    Batchy.last_hand = st
+    if Batchy.config.log_hands ~= false then log(st.summary) end
+end
+
+-- Per-hand stats, one summary line, timing.
+-- Amulet/Talisman runs evaluate_play inside a coroutine that yields every ~0.03 s, so wrapping
+-- G.FUNCS.evaluate_play only sees the first slice of a long hand (that is how eval_s read 0.03 s and
+-- scored_cards=1 on 5-card hands). Amulet's patched evaluate_play calls the globals
+-- evaluate_play_intro / evaluate_play_after by name at the start and end of the whole hand, so when
+-- they exist we wrap those. eval time then spans the whole hand, including any coroutine yields.
 function Batchy.hook_evaluate_play()
     if Batchy._eval_hooked then return true end
+    if type(_G.evaluate_play_intro) == "function" and type(_G.evaluate_play_after) == "function" then
+        Batchy._eval_hooked = "split"
+        local intro, after = _G.evaluate_play_intro, _G.evaluate_play_after
+        _G.evaluate_play_intro = function(...)
+            begin_hand()
+            return intro(...)
+        end
+        _G.evaluate_play_after = function(...)
+            local r1, r2, r3 = after(...)
+            end_hand()
+            return r1, r2, r3
+        end
+        return true
+    end
     if not (G and G.FUNCS and G.FUNCS.evaluate_play) then return false end
-    Batchy._eval_hooked = true
+    Batchy._eval_hooked = "whole"
     local orig = G.FUNCS.evaluate_play
-    Batchy.hand_seq = Batchy.hand_seq or 0
     G.FUNCS.evaluate_play = function(...)
-        local st = new_stats()
-        Batchy.stats = st
-        local t0 = now()
+        begin_hand()
         local ret = orig(...)
-        local dt = now() - t0
-        Batchy.stats = nil
-        Batchy.hand_seq = Batchy.hand_seq + 1
-        st.seconds = dt
-        st.seq = Batchy.hand_seq
-        st.summary = Batchy.hand_summary(st, Batchy.config, dt)
-        Batchy.last_hand = st
-        if Batchy.config.log_hands ~= false then log(st.summary) end
+        end_hand()
         return ret
     end
     return true

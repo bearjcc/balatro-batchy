@@ -373,4 +373,28 @@ return function(T)
         check(NUM.close(cf, cu, 1e-9), "P: folded chips equal unfolded")
         _G.to_big = saved
     end
+
+    -- Q: Amulet-style split evaluate_play (globals intro/after, scoring spread over coroutine slices).
+    -- Stats must cover the whole hand, not just the first slice.
+    do
+        chain_world({ cfg = { enable_batching = false } })
+        local seen_intro, seen_after = 0, 0
+        _G.evaluate_play_intro = function() seen_intro = seen_intro + 1 end
+        _G.evaluate_play_after = function() seen_after = seen_after + 1 end
+        Batchy._eval_hooked = nil
+        check(Batchy.hook_evaluate_play(), "Q: split hook installs")
+        check(Batchy._eval_hooked == "split", "Q: uses evaluate_play_intro/after when present")
+        local function card() return { config = { center = { key = "c_base" } } } end
+        _G.evaluate_play_intro()
+        SMODS.score_card(card(), { cardarea = "play" })
+        check(Batchy.stats ~= nil, "Q: stats still live after the first slice")
+        SMODS.score_card(card(), { cardarea = "play" })
+        SMODS.score_card(card(), { cardarea = "play" })
+        _G.evaluate_play_after()
+        local lh = Batchy.last_hand
+        check(seen_intro == 1 and seen_after == 1, "Q: original intro/after still called")
+        check(lh and lh.scored == 3 and lh.triggers == 93, "Q: stats span all slices (scored=" .. tostring(lh and lh.scored) .. " triggers=" .. tostring(lh and lh.triggers) .. ")")
+        check(Batchy.stats == nil, "Q: stats closed after the hand")
+        _G.evaluate_play_intro, _G.evaluate_play_after = nil, nil
+    end
 end

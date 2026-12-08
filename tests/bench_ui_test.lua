@@ -4,6 +4,7 @@ return function(T)
     local check = T.check
     local root = T.root
 
+    _G.Batchy = nil -- fresh mod state (earlier tests leave hooks installed)
     local events = {}
     local played = 0
     local force_mismatch = false
