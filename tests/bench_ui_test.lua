@@ -184,4 +184,16 @@ return function(T)
     Batchy.bench_scenarios.__bad = nil
     check(okb == false and msgb:find("j_golden_ticket", 1, true) and msgb:find("j_nope", 1, true), "start refuses with all bad keys listed: " .. tostring(msgb))
     check(Batchy.bench_runner.state == nil, "nothing started for a scenario with bad keys")
+
+    -- the bench never starts a hand while the game's event queue is busy (stale chips events)
+    G.STAGE = "run"; G.STATE = G.STATES.SELECTING_HAND
+    G.E_MANAGER.queues = { base = { {} } }
+    local before = played
+    local m2, l2 = Batchy.bench_runner.run_named("light_pair_jolly", {})
+    local ev2 = events[#events]
+    for _ = 1, 5 do ev2.func() end
+    check(played == before, "busy event queue: no hand is played yet")
+    Batchy.bench_runner.stop()
+    G.E_MANAGER.queues = nil
+    check(Batchy.bench_runner.state == nil, "stop() ends the bench")
 end

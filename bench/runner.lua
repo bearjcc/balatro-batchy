@@ -89,6 +89,19 @@ local function score_log10(v)
     return ok and r or nil
 end
 
+-- The game queues the final chips update, hand draw and state change as events. Reading the
+-- score or starting the next hand before the base queue drains races with them (stale chips get
+-- added after we reset them, or the next play is ignored).
+local function events_idle()
+    local ok, idle = pcall(function()
+        local q = G.E_MANAGER and G.E_MANAGER.queues and G.E_MANAGER.queues.base
+        if not q then return true end
+        return #q == 0
+    end)
+    if ok then return idle end
+    return true
+end
+
 local function chips_positive()
     local c = G.GAME.chips
     local ok, r = pcall(function()
@@ -250,6 +263,14 @@ local function step()
             if now() - s.phase_t > 60 then finish(s, "Bench aborted: hand never became ready.") return true end
             return false
         end
+        if not events_idle() then
+            s.idle_since = nil
+            if now() - s.phase_t > 120 then finish(s, "Bench aborted: game events never settled.") return true end
+            return false
+        end
+        s.idle_since = s.idle_since or now()
+        local has_queue = G.E_MANAGER and G.E_MANAGER.queues and G.E_MANAGER.queues.base
+        if has_queue and now() - s.idle_since < 0.5 then return false end
         local job = s.jobs[s.i]
         if not job then
             finish(s, "Bench done. See batchy_bench.log")
@@ -269,7 +290,9 @@ local function step()
         local last = Batchy.last_hand
         local scored = last and last.seq > s.seq0
         if scored and not s.t_score and chips_positive() then s.t_score = now() - s.t0 end
-        if scored and G.STATE == G.STATES.SELECTING_HAND then
+        local settled = scored and G.STATE == G.STATES.SELECTING_HAND and events_idle()
+            and (s.t_score or now() - s.phase_t > 30)
+        if settled then
             local job = s.jobs[s.i]
             local score = G.GAME.chips
             local verdict = check_pair(s, job, score)
