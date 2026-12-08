@@ -44,6 +44,41 @@ function Num.mul(a, b)
     return a * b
 end
 
+function Num.sub(a, b)
+    a, b = Num.to(a), Num.to(b)
+    if Num.is_big(a) then return a:sub(b) end
+    if Num.is_big(b) then return Num.to(a):sub(b) end
+    return a - b
+end
+
+function Num.div(a, b)
+    a, b = Num.to(a), Num.to(b)
+    if Num.is_big(a) then return a:div(b) end
+    if Num.is_big(b) then return Num.to(a):div(b) end
+    return a / b
+end
+
+-- relative closeness for numbers or Big values (used by the bench to compare scores)
+function Num.close(a, b, rel)
+    rel = rel or 1e-9
+    a, b = Num.to(a), Num.to(b)
+    if Num.is_big(a) or Num.is_big(b) then
+        local ok, res = pcall(function()
+            a, b = Num.to(a), Num.to(b)
+            if a:eq(b) then return true end
+            local d = a:sub(b)
+            if d.abs then d = d:abs() end
+            local tol = a:mul(rel)
+            if tol.abs then tol = tol:abs() end
+            return d:lte(tol)
+        end)
+        if ok then return res end
+        return tostring(a) == tostring(b)
+    end
+    if a == b then return true end
+    return math.abs(a - b) <= math.max(1e-6, math.abs(a) * rel)
+end
+
 function Num.pow(base, exp)
     base, exp = Num.to(base), Num.to(exp)
     if Num.is_big(base) then return base:pow(exp) end

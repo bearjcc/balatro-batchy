@@ -36,7 +36,7 @@ return function(T)
                 end
             end
         end
-        S.calculate_repetitions = function(card, ctx, reps)
+        S.calculate_repetitions = o.reps_fn or function(card, ctx, reps)
             for i = 2, W.n do reps[i] = { { message = "Again!", card = card } } end
         end
         S.calculate_effect = function() _G.card_eval_status_text() end
@@ -277,5 +277,100 @@ return function(T)
         for key in pairs(allow.by_key) do
             check(known[key], "M: allowlist key exists in game: " .. key)
         end
+    end
+
+    -- N: nested joker-on-joker retrigger chain (M Stack retriggered by Chad). SMODS inserts the
+    -- joker-retrigger messages as entries flagged retrigger_flag; they are NOT card triggers.
+    -- Regression: folding used #reps (36) instead of the real trigger count (31), which made
+    -- heavy_cryptid_retrigger score 7.7e178 batched vs 1.8e105 vanilla on the real game.
+    local function chain_reps(mstack, chad)
+        return function(card, ctx, reps)
+            local function real() return { retriggers = { repetitions = 1, card = card, message = "Again!" } } end
+            local function flagged() return { retriggers = { repetitions = 1, card = card, message = "Again!", retrigger_flag = true } } end
+            for _ = 1, mstack do reps[#reps + 1] = real() end
+            for _ = 1, chad do
+                reps[#reps + 1] = flagged()
+                for _ = 1, mstack do reps[#reps + 1] = real() end
+            end
+        end
+    end
+    local function chain_world(extra, reps_fn)
+        extra.reps_fn = reps_fn or chain_reps(5, 5)
+        new_world(extra)
+        _G.eval_card = function(c, ctx)
+            if ctx.main_scoring then return { playing_card = { chips = 7, x_mult = 2, mult = 3, scored_card = c } } end
+            return {}
+        end
+    end
+    do
+        local function card() return { config = { center = { key = "c_base" } } } end
+        chain_world({}); Batchy._orig_score_card(card(), { cardarea = "play" }); local v = snapshot()
+        chain_world({}); SMODS.score_card(card(), { cardarea = "play" }); local o = snapshot()
+        same(v, o, "N nested chain")
+        local reps = { 1 }; chain_reps(5, 5)(card(), {}, reps)
+        check(#reps == 36 and Batchy.trigger_count(reps) == 31, "N: trigger_count ignores retrigger_flag entries (#reps=" .. #reps .. ")")
+        check(o.ces == 0, "N: chain folded without per-trigger UI")
+        -- stats through the evaluate_play hook, batching on and off must agree on trigger counts
+        local function hand(on)
+            chain_world({ cfg = { enable_batching = on } })
+            G.FUNCS.evaluate_play = function() SMODS.score_card(card(), { cardarea = "play" }) end
+            Batchy._eval_hooked = nil; Batchy.hook_evaluate_play(); G.FUNCS.evaluate_play()
+            return Batchy.last_hand
+        end
+        local on, off = hand(true), hand(false)
+        check(on.triggers == 31 and off.triggers == 31, "N: triggers=31 with batching on (" .. on.triggers .. ") and off (" .. off.triggers .. ")")
+        check(on.folded == 1 and on.folded_reps == 31, "N: folded_reps counts real triggers (" .. tostring(on.folded_reps) .. ")")
+        check(off.scored == 1 and off.multi == 1 and off.folded == 0, "N: stats are collected with batching off")
+    end
+
+    -- O: a repetition entry that does real work (post_trigger effect with xmult) must not be dropped
+    do
+        local function card() return { config = { center = { key = "c_base" } } } end
+        local function w()
+            chain_world({}, function(c, ctx, reps)
+                for _ = 1, 4 do
+                    reps[#reps + 1] = { jokers = { x_mult = 1.5, retrigger_flag = true, card = c } }
+                    reps[#reps + 1] = { retriggers = { repetitions = 1, card = c, message = "Again!" } }
+                end
+            end)
+        end
+        w(); Batchy._orig_score_card(card(), { cardarea = "play" }); local v = snapshot()
+        w(); SMODS.score_card(card(), { cardarea = "play" }); local o = snapshot()
+        same(v, o, "O effectful repetition entries")
+        check(not block_fold.reps_inert({ 1, { jokers = { x_mult = 1.5, retrigger_flag = true } } }), "O: reps_inert rejects scoring entries")
+        check(block_fold.reps_inert({ 1, { retriggers = { repetitions = 1, message = "Again!", retrigger_flag = true } } }), "O: reps_inert accepts message-only entries")
+    end
+
+    -- P: Big-number safe folding. A minimal log10 Big (positive values) stands in for Amulet's.
+    do
+        local Big = {}; Big.__index = Big
+        local function mk(m, e) m = m or 0; e = e or 0
+            if m ~= 0 then while m >= 10 do m, e = m / 10, e + 1 end while m < 1 do m, e = m * 10, e - 1 end end
+            return setmetatable({ m = m, e = e }, Big) end
+        local function B(x) if getmetatable(x) == Big then return x end if x == 0 then return mk(0, 0) end return mk(x, 0) end
+        function Big:mul(o) o = B(o); if self.m == 0 or o.m == 0 then return mk(0) end return mk(self.m * o.m, self.e + o.e) end
+        function Big:div(o) o = B(o); return mk(self.m / o.m, self.e - o.e) end
+        function Big:add(o) o = B(o); if self.m == 0 then return o end if o.m == 0 then return self end
+            local a, b = self, o; if b.e > a.e then a, b = b, a end
+            if a.e - b.e > 30 then return a end return mk(a.m + b.m * 10 ^ (b.e - a.e), a.e) end
+        function Big:sub(o) o = B(o); if o.m == 0 then return self end
+            if self.e - o.e > 30 then return self end return mk(self.m - o.m * 10 ^ (o.e - self.e), self.e) end
+        function Big:pow(n) n = tonumber(tostring(n)) or (type(n) == "table" and n.m * 10 ^ n.e) or 1
+            local l = (math.log10(self.m) + self.e) * n; local e = math.floor(l); return mk(10 ^ (l - e), e) end
+        function Big:eq(o) o = B(o); return self.m == o.m and self.e == o.e end
+        function Big:lte(o) o = B(o); if self.e ~= o.e then return self.e < o.e end return self.m <= o.m end
+        function Big:abs() return self end
+        function Big:log10() return math.log10(self.m) + self.e end
+        local saved = _G.to_big
+        _G.to_big = B
+        local ops = { { t = "mult", k = "mul", v = 2 }, { t = "mult", k = "mul", v = 1.5 }, { t = "mult", k = "add", v = 3 }, { t = "mult", k = "mul", v = 2 }, { t = "chips", k = "add", v = 7 } }
+        local NUM = T.load_mod("lib/num.lua")
+        local times = 1081 -- 40 M Stack reps x (1 + 25 Chad) + 40 Iterum + 1
+        local cf, mf = block_fold.fold_block(ops, times, 100, 10)
+        local cu, mu = block_fold.unfold_block(ops, times, 100, 10)
+        check(mf:log10() > 308, "P: scenario really exceeds double range (1e" .. string.format("%.0f", mf:log10()) .. ")")
+        check(NUM.close(mf, mu, 1e-6), "P: folded mult equals unfolded beyond 1e308 (" .. tostring(mf:log10()) .. " vs " .. tostring(mu:log10()) .. ")")
+        check(NUM.close(cf, cu, 1e-9), "P: folded chips equal unfolded")
+        _G.to_big = saved
     end
 end

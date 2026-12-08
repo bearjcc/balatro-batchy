@@ -34,9 +34,10 @@ return {
     heavy_cryptid_retrigger = {
         label = "heavy_cryptid_retrigger",
         seed = "BATCHY3HEAVY",
-        description = "Cryptid M Stack, Iterum, Chad, polychrome glass line.",
+        description = "M Stack (cap 40) retriggered by Chad (cap 25), Iterum (cap 40): ~1080 triggers per polychrome glass card, ~5400 per hand.",
         needs_cryptid = true,
-        jokers = { "j_cry_mstack", "j_cry_iterum", "j_cry_chad", "j_cavendish" },
+        -- order matters: Chad only retriggers the leftmost joker (M Stack)
+        jokers = { "j_cry_mstack", "j_cry_chad", "j_cry_iterum", "j_cavendish" },
         hand = {
             { rank = "2", suit = "S", enhancement = "m_glass", edition = "e_polychrome", seal = "Red" },
             { rank = "2", suit = "H", enhancement = "m_glass", edition = "e_polychrome", seal = "Red" },
@@ -46,9 +47,9 @@ return {
         },
         played_indices = { 1, 2, 3, 4, 5 },
         joker_vars = {
-            j_cry_mstack = { extra = { retriggers = 5 } },
-            j_cry_iterum = { extra = { repetitions = 3 } },
-            j_cry_chad = { extra = { retriggers = 5 } },
+            j_cry_mstack = { extra = { retriggers = 40 } },  -- immutable.max_retriggers = 40
+            j_cry_chad = { extra = { retriggers = 25 } },    -- immutable.max_retriggers = 25
+            j_cry_iterum = { extra = { repetitions = 40 } }, -- immutable.max_repetitions = 40
         },
     },
     pathological_canvas_chain = {
@@ -69,9 +70,9 @@ return {
     scaled_loopy = {
         label = "scaled_loopy",
         seed = "BATCHY5LOOPY",
-        description = "Cryptid Loopy maxed (40 joker retriggers) over 5 allowlisted per-card jokers; diamond flush with red seals + polychrome.",
+        description = "Loopy at its cap (40) retriggers every other joker 40x: M Stack and Iterum cards repeat, and each trigger replays 5 adders + Iterum's xmult 41x. ~1400 triggers x ~250 effects.",
         needs_cryptid = true,
-        jokers = { "j_cry_loopy", "j_greedy_joker", "j_smiley", "j_scholar", "j_fibonacci", "j_even_steven" },
+        jokers = { "j_cry_mstack", "j_cry_loopy", "j_greedy_joker", "j_smiley", "j_scholar", "j_fibonacci", "j_even_steven", "j_cry_iterum" },
         hand = {
             { rank = "A", suit = "D", seal = "Red" },
             { rank = "K", suit = "D", seal = "Red", edition = "e_polychrome" },
@@ -81,8 +82,47 @@ return {
         },
         played_indices = { 1, 2, 3, 4, 5 },
         joker_vars = {
-            -- Loopy caps at immutable.limit = 40; gained by selling Jolly Jokers in a real run
+            j_cry_loopy = { extra = { retrigger = 40 } },    -- immutable.limit = 40
+            j_cry_mstack = { extra = { retriggers = 5 } },
+            j_cry_iterum = { extra = { repetitions = 2 } },
+        },
+    },
+    capped_nested_chain = {
+        label = "capped_nested_chain",
+        seed = "BATCHY6CHAIN",
+        description = "Every cap at once: M Stack 40, Chad 25 and Loopy 40 both retrigger M Stack (40 x (1+25+40) = 2640 triggers per card, ~13k per hand), Greedy replayed 41x per trigger.",
+        needs_cryptid = true,
+        jokers = { "j_cry_mstack", "j_cry_chad", "j_cry_loopy", "j_greedy_joker" },
+        hand = {
+            { rank = "A", suit = "D" },
+            { rank = "K", suit = "D" },
+            { rank = "Q", suit = "D" },
+            { rank = "J", suit = "D" },
+            { rank = "8", suit = "D" },
+        },
+        played_indices = { 1, 2, 3, 4, 5 },
+        joker_vars = {
+            j_cry_mstack = { extra = { retriggers = 40 } },
+            j_cry_chad = { extra = { retriggers = 25 } },
             j_cry_loopy = { extra = { retrigger = 40 } },
+        },
+    },
+    unfoldable_golden_ticket = {
+        label = "unfoldable_golden_ticket",
+        seed = "BATCHY7GOLD",
+        description = "M Stack x10 on gold cards with Golden Ticket (pays dollars, cannot be folded): checks that skip-per-trigger-UI silences the unfolded blocks and the score still matches.",
+        needs_cryptid = true,
+        jokers = { "j_cry_mstack", "j_golden_ticket", "j_greedy_joker" },
+        hand = {
+            { rank = "A", suit = "D", enhancement = "m_gold" },
+            { rank = "K", suit = "D", enhancement = "m_gold" },
+            { rank = "Q", suit = "D", enhancement = "m_gold" },
+            { rank = "J", suit = "D", enhancement = "m_gold" },
+            { rank = "8", suit = "D", enhancement = "m_gold" },
+        },
+        played_indices = { 1, 2, 3, 4, 5 },
+        joker_vars = {
+            j_cry_mstack = { extra = { retriggers = 10 } },
         },
     },
 }

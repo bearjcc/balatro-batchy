@@ -42,10 +42,10 @@ Amulet's "disable scoring animations" is independent: it makes everything instan
 After every hand, one line goes to the Lovely log (`%APPDATA%\Balatro\Mods\lovely\log`):
 
 ```
-hand: scored_cards=5 multi_trigger=5 fold_candidates=5 folded=5 (triggers folded=10) ui_suppressed=0 | batching=true presentation=instant min_reps=2 | eval=0.0123s | not folded: none
+hand: scored_cards=5 multi_trigger=5 triggers=10 fold_candidates=5 folded=5 (triggers folded=10) ui_suppressed=0 | batching=true presentation=instant min_reps=2 | eval=0.0123s | not folded: none
 ```
 
-`multi_trigger` = card blocks that triggered more than once, `folded` = how many of them were folded, `not folded` = the reasons the rest were not (for example `not allowlisted: j_ceremonial x2`).
+`triggers` = real card triggers in the hand (collected with batching on or off, so the two can be compared). `multi_trigger` = card blocks that triggered more than once, `folded` = how many of them were folded, `not folded` = the reasons the rest were not (for example `not allowlisted: j_ceremonial x2`).
 
 ## Bench
 
@@ -77,3 +77,6 @@ Research uploads mirrored in `docs/research/` (catalogue + schema notes).
 ## Licence
 
 Private personal mod; Balatro and third-party mod assets belong to their owners.
+## Trigger counting (nested retriggers)
+
+SMODS puts more entries into the repetition list than there are card triggers: when a joker retriggers a joker (Chad, Loopy, ...) it adds entries flagged `retrigger_flag` that vanilla only *displays*. Batchy counts real triggers as `1 + unflagged entries` (`Batchy.trigger_count`). Counting raw list length made chained retriggers fold too many times (heavy_cryptid_retrigger scored 7.7e178 batched vs 1.8e105 vanilla); that is fixed and covered by tests. A block is only folded when none of its repetition entries does anything but show a message.

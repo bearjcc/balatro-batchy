@@ -6,6 +6,7 @@ return function(T)
 
     local events = {}
     local played = 0
+    local force_mismatch = false
     _G.percent, _G.percent_delta = 0, 0.08
     _G.hand_chips, _G.mult = 0, 0
     _G.SMODS = {
@@ -46,7 +47,7 @@ return function(T)
         played = played + 1
         G.STATE = G.STATES.HAND_PLAYED
         G.FUNCS.evaluate_play()
-        G.GAME.chips = 12345
+        G.GAME.chips = (force_mismatch and Batchy.config.enable_batching) and 999 or 12345
         G.STATE = G.STATES.SELECTING_HAND
     end
     local logged = {}
@@ -75,10 +76,10 @@ return function(T)
         if n.kind == nil and n.n == nil then for _, c in ipairs(n) do walk(c) end end
     end
     walk(tab)
-    check(#buttons == 6, "six bench buttons present (got " .. #buttons .. ")")
+    check(#buttons == 8, "eight bench buttons present (got " .. #buttons .. ")")
     local ids = {}
     for _, b in ipairs(buttons) do ids[b.id] = b.ref_table.scenario end
-    for _, want in ipairs({ "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "suite" }) do
+    for _, want in ipairs({ "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket", "suite" }) do
         check(ids[want] == want, "button wired for " .. want)
     end
     local maxlen = 0
@@ -122,4 +123,26 @@ return function(T)
     G.STATE = G.STATES.SELECTING_HAND; SMODS.Mods = {}
     msg, lvl = Batchy.bench_runner.run_named("scaled_loopy", {})
     check(lvl == "ERROR" and msg:find("needs Cryptid"), "Cryptid scenario without Cryptid errors clearly")
+
+    -- a batched score that differs from the vanilla one is flagged loudly
+    G.STATE = G.STATES.SELECTING_HAND
+    local function run_pair()
+        for i = #logged, 1, -1 do logged[i] = nil end
+        local m, l = Batchy.bench_runner.run_named("light_pair_jolly", {})
+        check(l == "INFO", "bench starts: " .. tostring(m))
+        local ev = events[#events]
+        local g = 0
+        while Batchy.bench_runner.state and g < 50 do g = g + 1; if ev.func() then break end end
+    end
+    run_pair()
+    local oks = 0
+    for _, l in ipairs(logged) do if l:find("check=OK", 1, true) then oks = oks + 1 end end
+    check(oks == 1, "matching scores log check=OK for the batched run (got " .. oks .. ")")
+    force_mismatch = true
+    run_pair()
+    local mm = false
+    for _, l in ipairs(logged) do if l:find("MISMATCH", 1, true) then mm = true end end
+    check(mm, "differing scores log MISMATCH")
+    check(Batchy.ui.status:find("MISMATCH"), "status line shows MISMATCH: " .. tostring(Batchy.ui.status))
+    check(Batchy.bench_runner.state == nil, "bench finished after mismatch run")
 end

@@ -69,12 +69,12 @@ local function bench_button(label, which, colour)
     return UIBox_button({
         col = true, label = { label }, button = "batchy_bench_btn",
         id = which, ref_table = { scenario = which },
-        minw = 2.6, minh = 0.5, scale = 0.32, colour = colour or G.C.BLUE, padding = 0.04,
+        minw = 1.75, minh = 0.5, scale = 0.3, colour = colour or G.C.BLUE, padding = 0.04,
     })
 end
 
-local function button_row(a, b)
-    return { n = G.UIT.R, config = { align = "cm", padding = 0.04 }, nodes = { a, b } }
+local function button_row(...)
+    return { n = G.UIT.R, config = { align = "cm", padding = 0.04 }, nodes = { ... } }
 end
 
 -- Kept narrow on purpose: everything sits in one column <= ~6.5 units wide so the modal fits
@@ -106,9 +106,9 @@ function SMODS.current_mod.config_tab()
             text_row("full: vanilla animations (no batching)"),
             { n = G.UIT.R, config = { align = "cm", minh = 0.12 }, nodes = {} },
             text_row("Bench (play a blind first, hand showing):", 0.3),
-            button_row(bench_button("Light", "light_pair_jolly"), bench_button("Medium", "medium_hack_red")),
-            button_row(bench_button("Heavy", "heavy_cryptid_retrigger"), bench_button("Canvas", "pathological_canvas_chain")),
-            button_row(bench_button("Scaled Loopy", "scaled_loopy"), bench_button("Run suite", "suite", G.C.GREEN)),
+            button_row(bench_button("Light", "light_pair_jolly"), bench_button("Medium", "medium_hack_red"), bench_button("Heavy", "heavy_cryptid_retrigger")),
+            button_row(bench_button("Canvas", "pathological_canvas_chain"), bench_button("Loopy", "scaled_loopy"), bench_button("Nested", "capped_nested_chain")),
+            button_row(bench_button("Gold UI", "unfoldable_golden_ticket"), bench_button("Run suite", "suite", G.C.GREEN)),
             { n = G.UIT.R, config = { align = "cm", padding = 0.03 }, nodes = {
                 { n = G.UIT.T, config = { ref_table = Batchy.ui, ref_value = "status", scale = 0.28, colour = G.C.UI.TEXT_LIGHT } },
             } },

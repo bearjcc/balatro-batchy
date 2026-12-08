@@ -4,12 +4,14 @@
 local M = {}
 
 local LOG_FILE = "batchy_bench.log"
-M.suite_names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy" }
+M.suite_names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket" }
 
 local function now()
     if love and love.timer and love.timer.getTime then return love.timer.getTime() end
     return os.clock()
 end
+
+local Num = require("batchy.lib.num")
 
 local function info(msg)
     if type(sendInfoMessage) == "function" then sendInfoMessage(msg, "Batchy") else print(msg) end
@@ -63,6 +65,33 @@ local function big(n)
     return n
 end
 
+-- A blind no scenario can beat (capped chains reach well past 1e308), so the round never ends.
+local function unbeatable()
+    if type(to_big) == "function" then
+        local ok, v = pcall(function() return to_big(10):pow(1000000) end)
+        if ok and v then return v end
+    end
+    return 1e300
+end
+
+local function score_log10(v)
+    local ok, r = pcall(function()
+        if type(v) == "table" and v.log10 then return tonumber(tostring(v:log10())) end
+        local n = tonumber(tostring(v))
+        if n and n > 0 then return math.log(n, 10) end
+    end)
+    return ok and r or nil
+end
+
+local function chips_positive()
+    local c = G.GAME.chips
+    local ok, r = pcall(function()
+        if type(c) == "table" and c.gt then return c:gt(0) end
+        return (tonumber(tostring(c)) or 0) > 0
+    end)
+    return ok and r
+end
+
 local function clear_run_areas()
     if G.hand then G.hand.highlighted = {} end
     if G.jokers and G.jokers.cards then
@@ -106,7 +135,7 @@ function M.apply_scenario(sc)
     if sc.seed and G.GAME.pseudorandom then G.GAME.pseudorandom.seed = sc.seed end
     -- keep the blind unwinnable and hands/discards plentiful so the bench never ends the round
     G.GAME.chips = big(0)
-    G.GAME.blind.chips = big(1e300)
+    G.GAME.blind.chips = unbeatable()
     G.GAME.current_round.hands_left = 99
     G.GAME.current_round.discards_left = 99
     local need = #(sc.jokers or {}) + 1
@@ -140,6 +169,12 @@ end
 
 local function finish(state, msg)
     Batchy.config.enable_batching = state.restore_batch
+    if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
+        Talisman.config_file.disable_anims = state.restore_anims
+    end
+    if state.mismatches and state.mismatches > 0 then
+        msg = string.format("%s  !! %d MISMATCH (batched score differs from vanilla) !!", msg, state.mismatches)
+    end
     Batchy.ui = Batchy.ui or {}
     Batchy.ui.status = msg
     M.state = nil
@@ -149,6 +184,24 @@ end
 local function fmt_chips(v)
     if v == nil then return "?" end
     return tostring(v)
+end
+
+-- Compare the batched score with the unbatched one for the same scenario.
+local function check_pair(s, job, score)
+    s.scores = s.scores or {}
+    if not job.batch then
+        s.scores[job.name] = score
+        return "n/a"
+    end
+    local ref = s.scores[job.name]
+    if ref == nil then return "no-reference" end
+    if Num.close(ref, score, 1e-9) then return "OK" end
+    s.mismatches = (s.mismatches or 0) + 1
+    local msg = string.format("MISMATCH %s: vanilla=%s (1e%s) batched=%s (1e%s)", job.name,
+        tostring(ref), tostring(score_log10(ref)), tostring(score), tostring(score_log10(score)))
+    if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+    log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+    return "MISMATCH"
 end
 
 local function step()
@@ -169,6 +222,7 @@ local function step()
         local ok, err = M.apply_scenario(job.sc)
         if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
         s.seq0 = Batchy.hand_seq or 0
+        s.t_score = nil
         s.t0 = now()
         s.phase, s.phase_t = "playing", now()
         Batchy.ui.status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
@@ -177,20 +231,24 @@ local function step()
     elseif s.phase == "playing" then
         local last = Batchy.last_hand
         local scored = last and last.seq > s.seq0
+        if scored and not s.t_score and chips_positive() then s.t_score = now() - s.t0 end
         if scored and G.STATE == G.STATES.SELECTING_HAND then
             local job = s.jobs[s.i]
+            local score = G.GAME.chips
+            local verdict = check_pair(s, job, score)
             local line = string.format(
-                "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | total_s=%.2f | folded=%d folded_triggers=%d ui_suppressed=%d | score=%s",
+                "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | to_score_s=%s | total_s=%.2f | triggers=%d multi=%d folded=%d folded_triggers=%d ui_suppressed=%d | score=%s log10=%s | check=%s",
                 os.date("%Y-%m-%dT%H:%M:%S"), job.name, job.sc.seed or "?", tostring(job.batch),
                 tostring(Batchy.config.presentation), tostring(Batchy.config.min_reps_to_batch),
-                last.seconds, now() - s.t0, last.folded, last.folded_reps, last.suppressed,
-                fmt_chips(G.GAME.chips))
+                last.seconds, s.t_score and string.format("%.2f", s.t_score) or "?", now() - s.t0,
+                last.triggers or 0, last.multi or 0, last.folded, last.folded_reps, last.suppressed,
+                fmt_chips(score), tostring(score_log10(score) and string.format("%.4f", score_log10(score)) or "?"), verdict)
             log_line(line)
             s.results[#s.results + 1] = { job = job, last = last, total = now() - s.t0 }
             s.i = s.i + 1
             s.phase, s.phase_t = "ready", now()
-        elseif now() - s.phase_t > 240 then
-            finish(s, "Bench aborted: hand did not finish in 240s.")
+        elseif now() - s.phase_t > 900 then
+            finish(s, "Bench aborted: hand did not finish in 900s.")
             return true
         end
         return false
@@ -217,9 +275,14 @@ function M.start(names, opts)
         end
     end
     M.state = {
-        jobs = jobs, i = 1, phase = "ready", phase_t = now(), results = {},
+        jobs = jobs, i = 1, phase = "ready", phase_t = now(), results = {}, mismatches = 0,
         restore_batch = Batchy.config.enable_batching,
     }
+    -- Vanilla would otherwise animate thousands of triggers; the A/B is about evaluation cost.
+    if _G.Talisman and Talisman.config_file then
+        M.state.restore_anims = Talisman.config_file.disable_anims
+        Talisman.config_file.disable_anims = true
+    end
     G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step }), "other")
     return true, string.format("Bench started: %d runs. Log: %s", #jobs, M.bench_log_path())
 end
@@ -246,6 +309,13 @@ function M.run_suite(opts)
     local ok, msg = M.start(M.suite_names, opts or {})
     if not ok then return msg, "ERROR" end
     return msg, "INFO"
+end
+
+function M.stop()
+    local s = M.state
+    if not s then return "No bench running.", "INFO" end
+    finish(s, "Bench stopped.")
+    return "Bench stopped.", "INFO"
 end
 
 function M.list()

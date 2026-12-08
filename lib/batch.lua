@@ -14,7 +14,28 @@ local function log(msg)
 end
 
 local function new_stats()
-    return { scored = 0, multi = 0, candidates = 0, folded = 0, folded_reps = 0, suppressed = 0, rejects = {} }
+    return { scored = 0, multi = 0, triggers = 0, candidates = 0, folded = 0, folded_reps = 0, suppressed = 0, rejects = {} }
+end
+
+local function first_effect(t)
+    if t then
+        local _, eff = next(t)
+        return eff
+    end
+end
+
+-- `reps` (SMODS.calculate_repetitions) holds more entries than there are card triggers: joker
+-- retriggers (Chad, Loopy, ...) and post_trigger effects insert entries flagged `retrigger_flag`.
+-- Vanilla consumes those inside the `while eff.retrigger_flag` loop and then triggers the card once
+-- for the next unflagged entry. So triggers = 1 + number of unflagged entries after the first.
+-- Using #reps instead over-counted every nested retrigger chain.
+function Batchy.trigger_count(reps)
+    local n = 1
+    for i = 2, #reps do
+        local eff = first_effect(reps[i])
+        if not (eff and eff.retrigger_flag) then n = n + 1 end
+    end
+    return n
 end
 
 local function reject_summary(rejects)
@@ -27,8 +48,8 @@ end
 
 function Batchy.hand_summary(st, cfg, seconds)
     return string.format(
-        "hand: scored_cards=%d multi_trigger=%d fold_candidates=%d folded=%d (triggers folded=%d) ui_suppressed=%d | batching=%s presentation=%s min_reps=%s | eval=%.4fs | not folded: %s",
-        st.scored, st.multi, st.candidates, st.folded, st.folded_reps, st.suppressed,
+        "hand: scored_cards=%d multi_trigger=%d triggers=%d fold_candidates=%d folded=%d (triggers folded=%d) ui_suppressed=%d | batching=%s presentation=%s min_reps=%s | eval=%.4fs | not folded: %s",
+        st.scored, st.multi, st.triggers, st.candidates, st.folded, st.folded_reps, st.suppressed,
         tostring(cfg.enable_batching), tostring(cfg.presentation), tostring(cfg.min_reps_to_batch),
         seconds or 0, reject_summary(st.rejects))
 end
@@ -68,12 +89,27 @@ function Batchy.batch_install(lib)
     Batchy._orig_score_card = SMODS.score_card
     Batchy.hook_evaluate_play()
 
+    -- Stats are collected whether or not batching is on, so runs can be compared. Our own
+    -- repetition passes (inside score_card_batched) do their own accounting.
+    Batchy._orig_calc_reps = SMODS.calculate_repetitions
+    if type(Batchy._orig_calc_reps) == "function" then
+        SMODS.calculate_repetitions = function(card, context, reps, ...)
+            local r1, r2 = Batchy._orig_calc_reps(card, context, reps, ...)
+            local st = Batchy.stats
+            if st and not Batchy._fold_context and type(reps) == "table" then
+                local n = Batchy.trigger_count(reps)
+                st.triggers = st.triggers + n
+                if n > 1 then st.multi = st.multi + 1 end
+            end
+            return r1, r2
+        end
+    end
+
     SMODS.score_card = function(card, context)
         Batchy.hook_evaluate_play() -- lazy: G.FUNCS may not have existed at mod load
-        if not presentation.folding_enabled(Batchy.config) then
-            return Batchy._orig_score_card(card, context)
-        end
-        if not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
+        if not presentation.folding_enabled(Batchy.config)
+            or not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
+            if Batchy.stats then Batchy.stats.scored = Batchy.stats.scored + 1 end
             return Batchy._orig_score_card(card, context)
         end
         return Batchy.score_card_batched(card, context)
@@ -95,13 +131,6 @@ function Batchy.apply_folded_block(ops, times, scored_card)
     end
     presentation.after_fold(Batchy.config, times, scored_card)
     return true
-end
-
-local function first_effect(t)
-    if t then
-        local _, eff = next(t)
-        return eff
-    end
 end
 
 -- Same control flow as SMODS.score_card (Steamodded 26.x), plus:
@@ -136,11 +165,15 @@ function Batchy.score_card_batched(card, context)
             SMODS.calculate_repetitions(card, context, reps)
             context[rep_k] = nil
             context.card_effects = nil
-            if st and #reps > 1 then st.multi = st.multi + 1 end
+            if st then
+                local n = Batchy.trigger_count(reps)
+                st.triggers = st.triggers + n
+                if n > 1 then st.multi = st.multi + 1 end
+            end
         end
 
         local function start_suppression()
-            if suppress_ok and not restore and #reps >= min_r then
+            if suppress_ok and not restore and Batchy.trigger_count(reps) >= min_r then
                 restore = presentation.suppress_begin()
                 if st then st.suppressed = st.suppressed + 1 end
             end
@@ -181,11 +214,18 @@ function Batchy.score_card_batched(card, context)
                     compute_reps(effects)
                     pre_reps = true
                     if st then st.candidates = st.candidates + 1 end
-                    if #reps >= min_r and Batchy.apply_folded_block(ops, #reps, card) then
-                        folded = true
-                        if st then
-                            st.folded = st.folded + 1
-                            st.folded_reps = st.folded_reps + #reps
+                    local ntrig = Batchy.trigger_count(reps)
+                    if ntrig >= min_r then
+                        if not block_fold.reps_inert(reps) then
+                            reject = "repetition entries have effects"
+                        elseif Batchy.apply_folded_block(ops, ntrig, card) then
+                            folded = true
+                            if st then
+                                st.folded = st.folded + 1
+                                st.folded_reps = st.folded_reps + ntrig
+                            end
+                        else
+                            reject = "fold refused (non-affine ops)"
                         end
                     end
                     context[ind_k] = true
@@ -201,7 +241,7 @@ function Batchy.score_card_batched(card, context)
                 context[ind_k] = nil
                 if reps[j] == 1 and flags.calculated and not pre_reps then
                     compute_reps(effects)
-                    if #reps >= min_r then
+                    if Batchy.trigger_count(reps) >= min_r then
                         if st then
                             local why = reject or "no scoring ops"
                             st.rejects[why] = (st.rejects[why] or 0) + 1

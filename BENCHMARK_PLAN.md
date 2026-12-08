@@ -27,8 +27,10 @@ Open console: **/** (with DebugPlus). Tab opens the debug menu.
 | `batchy_batch status` / `on` / `off` | Toggle batching for A/B |
 
 Run these inside a blind with your hand showing. The scenario (jokers + hand) is built in place, played through the real play flow, and one line per run is appended to `batchy_bench.log`:
-`time | scenario | seed | batch | presentation | min_reps | eval_s | total_s | folded folded_triggers ui_suppressed | score`.
-`eval_s` is the time inside `evaluate_play`; `total_s` is play-to-ready wall time (includes animations unless Amulet's "disable scoring animations" is on); `score` must match between batch off and on.
+`time | scenario | seed | batch | presentation | min_reps | eval_s | to_score_s | total_s | triggers multi folded folded_triggers ui_suppressed | score log10 | check`.
+`eval_s` is the time inside `evaluate_play`; `to_score_s` is wall time from pressing play until the final score is added to the round; `total_s` is play until the next hand is ready. `triggers` is the number of real card triggers (same with batching on and off). While a bench runs Amulet's "disable scoring animations" is forced on (and restored after) so the A/B measures evaluation, not animation.
+
+**Exactness check:** for each scenario the batched score is compared with the vanilla one. The batched row ends in `check=OK`, or `check=MISMATCH` plus a `!!!!!!!! MISMATCH ...` line in the log (and Lovely log, and the status line). `batchy_bench stop` aborts a run.
 
 ### Mod config UI
 
@@ -51,9 +53,13 @@ Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. 
 | --- | --- | --- | --- | --- |
 | `light_pair_jolly` | Light | `BATCHY1LIGHT` | No | Pair, Jolly, foil bonus card |
 | `medium_hack_red` | Medium | `BATCHY2MED` | No | Hack + red seals on 2–5 |
-| `heavy_cryptid_retrigger` | Heavy | `BATCHY3HEAVY` | Yes | M Stack, Iterum, Chad, polychrome glass |
+| `heavy_cryptid_retrigger` | Heavy | `BATCHY3HEAVY` | Yes | M Stack 40 retriggered by Chad 25, Iterum 40, polychrome glass: ~1080 triggers per card, ~5400 per hand, scores beyond 1e308 |
 | `pathological_canvas_chain` | Pathological | `BATCHY4PATH` | Yes | Canvas, Blueprint, Brainstorm, xmult stack |
-| `scaled_loopy` | Pathological | `BATCHY5LOOPY` | Yes | Loopy x40 retriggering 5 per-card jokers on a red-seal/polychrome flush |
+| `scaled_loopy` | Pathological | `BATCHY5LOOPY` | Yes | Loopy 40 retriggers M Stack, Iterum and 5 adders: ~1400 triggers, each replaying the per-card jokers 41x |
+| `capped_nested_chain` | Pathological | `BATCHY6CHAIN` | Yes | Every cap at once: M Stack 40 x (1 + Chad 25 + Loopy 40) = 2640 triggers per card, ~13k per hand (slow in vanilla) |
+| `unfoldable_golden_ticket` | UI | `BATCHY7GOLD` | Yes | M Stack x10 on gold cards + Golden Ticket (dollars, cannot fold): `ui_suppressed` must be > 0 and the score must match |
+
+Caps (Cryptid 0.5.17d source): Loopy `immutable.limit` 40, M Stack `max_retriggers` 40, Iterum `max_repetitions` 40, Chad `max_retriggers` 25. Joker-retriggering jokers (Chad, Loopy) multiply a retriggered joker's repetitions, so counts compound: 40 x (1 + 25 + 40).
 
 Seeds are written into `G.GAME.pseudorandom.seed` when the scenario is applied (deterministic draws where the game respects that field).
 
@@ -96,7 +102,7 @@ Mid-run load: DebugPlus **x+1** after saving the stress state, or Balatro contin
 
 Per log line (automated):
 
-- `scenario`, `seed`, `batch`, `score_time_s`
+- `scenario`, `seed`, `batch`, `eval_s`, `to_score_s`, `total_s`, `triggers`, `score`, `check`
 
 Optional manual notes:
 
@@ -106,7 +112,7 @@ Optional manual notes:
 ## Success criteria
 
 - Light: batch on/off within noise; correctness unchanged (score total matches).
-- Heavy / pathological: batch **on** shows large drop in `score_time_s` (order-of-magnitude expected when reps x jokers x hooks is high).
+- Heavy / pathological: batch **on** shows large drop in `eval_s` (order-of-magnitude expected when reps x jokers x hooks is high).
 - No allowlisted joker changes score totals between modes (compare chip/mult/score on screen for A/B).
 
 ## Headless regression (dev)

@@ -52,15 +52,16 @@ function M.compose(f, g)
     }
 end
 
+-- f applied n times. Uses Num ops throughout: with Amulet the result can be far beyond 1e308
+-- (nested retrigger chains), and a plain double would overflow to inf.
 function M.affine_pow(f, n)
     n = tonumber(tostring(n)) or 1
-    local a = tonumber(tostring(f.a)) or 1
-    local b = tonumber(tostring(f.b)) or 0
-    if a == 1 then
-        return { a = Num.one(), b = Num.mul(b, n) }
+    if Num.eq(f.a, 1) then
+        return { a = Num.one(), b = Num.mul(f.b, n) }
     end
-    local aN = a ^ n
-    local bN = b * (aN - 1) / (a - 1)
+    local aN = Num.pow(f.a, n)
+    if Num.eq(f.b, 0) then return { a = aN, b = Num.zero() } end
+    local bN = Num.div(Num.mul(f.b, Num.sub(aN, 1)), Num.sub(f.a, 1))
     return { a = aN, b = bN }
 end
 

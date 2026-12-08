@@ -9,9 +9,10 @@ local function try_register()
     dp.addCommand({
         name = "batchy_bench",
         shortDesc = "Run a Batchy bench scenario",
-        desc = "Usage: batchy_bench <scenario> [on|off]\nScenarios: light_pair_jolly, medium_hack_red, heavy_cryptid_retrigger, pathological_canvas_chain, scaled_loopy\nSuite: batchy_bench suite\nList: batchy_bench list\nMust be run in a blind with your hand showing. Without on/off each scenario runs batch off then on. Hands play out for real; results land in batchy_bench.log.",
+        desc = "Usage: batchy_bench <scenario> [on|off]\nScenarios: batchy_bench list. Stop a run: batchy_bench stop\nSuite: batchy_bench suite\nList: batchy_bench list\nMust be run in a blind with your hand showing. Without on/off each scenario runs batch off then on. Hands play out for real; results land in batchy_bench.log.",
         exec = function(args)
             if args[1] == "list" then return runner.list(), "INFO" end
+            if args[1] == "stop" then return runner.stop() end
             local batch = nil
             if args[2] == "on" or (args[2] == "batch" and args[3] == "on") then batch = true end
             if args[2] == "off" or (args[2] == "batch" and args[3] == "off") then batch = false end

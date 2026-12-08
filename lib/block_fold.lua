@@ -203,6 +203,24 @@ function M.extract_ops_from_effects(effects, scored_card, ctx, allowlist)
     return ops
 end
 
+-- True when none of the repetition entries (retrigger messages, post_trigger effects) would do
+-- anything but display a message. Folding drops those entries' effects, so it must be inert.
+function M.reps_inert(reps)
+    for i = 2, #reps do
+        local e = reps[i]
+        if type(e) == "table" then
+            for _, sub in pairs(e) do
+                if type(sub) == "table" then
+                    local tmp = {}
+                    local ok = scan_effect_table(sub, tmp)
+                    if not ok or #tmp > 0 then return false end
+                end
+            end
+        end
+    end
+    return true
+end
+
 function M.near(a, b)
     a, b = tonumber(tostring(a)) or 0, tonumber(tostring(b)) or 0
     if a == b then return true end
