@@ -8,7 +8,8 @@ M.suite_names = {
     "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain",
     "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket",
     "held_steel_mime_30", "held_steel_mime_50", "held_baron_kings_50",
-    "stress_perkeo_shop_retrigger", "stress_perkeo_neg_planets", "prob_boredom_retrigger", "prob_spectrogram_echo",
+    "stress_constellation_1000_planets", "stress_perkeo_shop_retrigger", "stress_perkeo_neg_planets",
+    "prob_boredom_retrigger", "prob_spectrogram_echo",
     "state_lebaron_james", "state_clockwork_steel", "play_thirty_hack_red", "play_whole_deck_52",
 }
 
@@ -87,6 +88,25 @@ end
 local bench_shop = load_bench_module("bench/shop.lua") or {}
 local bench_counters = load_bench_module("bench/counters.lua") or {}
 
+local function load_consumable_batch()
+    local tried = {}
+    local function go(base)
+        if not base or tried[base] then return end
+        tried[base] = true
+        local f = loadfile(base .. "lib/consumable_batch.lua")
+        if f then return f() end
+    end
+    if Batchy and Batchy.consumable_batch then return Batchy.consumable_batch end
+    if Batchy and Batchy.path then
+        local m = go(Batchy.path)
+        if m then return m end
+    end
+    local f = loadfile("lib/consumable_batch.lua")
+    if f then return f() end
+    return nil
+end
+local consumable_batch = load_consumable_batch() or {}
+
 function M.log_fingerprint(label)
     if not bench_fingerprint then return end
     for _, line in ipairs(bench_fingerprint.build(label)) do log_line(line) end
@@ -160,6 +180,10 @@ end
 -- true, or false + a message fit for showing on screen
 function M.is_shop_scenario(sc)
     return sc and sc.bench_shop_exit == true
+end
+
+function M.is_consume_bulk_scenario(sc)
+    return sc and sc.bench_consume_bulk == true
 end
 
 function M.in_blind()
@@ -426,6 +450,12 @@ function M.apply_scenario(sc)
             if not c then return false, err end
         end
     end
+    local cs = sc.consume_stack
+    if cs and cs.key then
+        local c, err = spawn_consumable(cs.key, cs.edition)
+        if not c then return false, err end
+        if M.state then M.state.consume_card = c end
+    end
     local played = sc.played_indices
     if sc.play_all then
         played = {}
@@ -689,11 +719,112 @@ local function prepare_for_next_shop_job(s)
     if s.shop_frame and bench_shop.restore_run_frame then bench_shop.restore_run_frame(s.shop_frame) end
 end
 
+local function run_consume_bulk(s, job)
+    if not (consumable_batch.begin and consumable_batch.run_batched_use) then
+        return nil, "consumable_batch missing"
+    end
+    local sc = job.sc
+    local n = (sc.consume_stack and sc.consume_stack.qty) or 1000
+    local card = s.consume_card
+    if not card and G.consumeables and G.consumeables.cards and G.consumeables.cards[1] then
+        card = G.consumeables.cards[1]
+    end
+    if not card then return nil, "no planet card for bulk use" end
+    local function level_up(c, hand, amount)
+        if SMODS and SMODS.smart_level_up_hand then
+            SMODS.smart_level_up_hand(c, hand, true, amount)
+        elseif level_up_hand then
+            level_up_hand(c, hand, true, amount)
+        end
+    end
+    consumable_batch.begin(n, card)
+    s.t0 = now()
+    if job.batch then
+        consumable_batch.run_batched_use(card, G.consumeables, n, level_up)
+    else
+        consumable_batch.run_vanilla_uses(card, G.consumeables, n, level_up)
+    end
+    local met = consumable_batch.metrics_snapshot(card)
+    met.bulk_s = consumable_batch.elapsed()
+    consumable_batch.finish()
+    return met
+end
+
+local function check_pair_consume(s, job, met)
+    s.consume_metrics = s.consume_metrics or {}
+    s.scenario_env = s.scenario_env or {}
+    if job.control_pass then return "control-n/a-consume" end
+    if not job.batch then
+        s.consume_metrics[job.name] = met
+        s.scenario_env[job.name] = s.start_dollars
+        return "n/a"
+    end
+    local ref = s.consume_metrics[job.name]
+    if ref == nil then return "no-reference" end
+    local env_ref = s.scenario_env[job.name]
+    if env_ref ~= nil and not env_dollars_close(env_ref, s.start_dollars) then
+        s.mismatches = (s.mismatches or 0) + 1
+        local msg = string.format("ENV_MISMATCH %s (consume): vanilla_start_dollars=%s batched_start_dollars=%s",
+            job.name, tostring(env_ref), tostring(s.start_dollars))
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "ENV_MISMATCH"
+    end
+    if consumable_batch.metrics_match and not consumable_batch.metrics_match(ref, met) then
+        s.mismatches = (s.mismatches or 0) + 1
+        local msg = string.format(
+            "MISMATCH %s (consume): vanilla xmult=%s lvl=%s $=%s | batched xmult=%s lvl=%s $=%s",
+            job.name, tostring(ref.constellation_xmult), tostring(ref.hand_level), tostring(ref.dollars),
+            tostring(met.constellation_xmult), tostring(met.hand_level), tostring(met.dollars))
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "MISMATCH"
+    end
+    return "OK"
+end
+
 local function step()
     local s = M.state
     if not s then return true end
 
-    if s.phase == "shop_ready" then
+    if s.phase == "consume_ready" then
+        if G.STATE ~= G.STATES.SELECTING_HAND then
+            if now() - s.phase_t > WAIT_READY_S then return timeout_abort(s, "consume_ready_state") end
+            return false
+        end
+        local settled_ready, aborted = wait_settled(s, WAIT_READY_S)
+        if aborted or not M.state then return true end
+        if not settled_ready then return false end
+        local job = s.jobs[s.i]
+        if not job then
+            finish(s, "Bench done. See batchy_bench.log")
+            return true
+        end
+        if M.state and M.state.baseline then bench_state.restore(M.state.baseline) end
+        s.settle_since = nil
+        Batchy.config.enable_batching = job.batch
+        local ok, err = M.apply_scenario(job.sc)
+        if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
+        s.start_dollars = G.GAME and G.GAME.dollars
+        local met, err2 = run_consume_bulk(s, job)
+        if not met then finish(s, "Bench failed: " .. tostring(err2)) return true end
+        local verdict = check_pair_consume(s, job, met)
+        local line = string.format(
+            "%s | CONSUME_BULK | scenario=%s | seed=%s | batch=%s | n=%d | bulk_s=%.4f | hand=%s lvl=%s | constellation_xmult=%s | dollars=%s | check=%s",
+            os.date("%Y-%m-%dT%H:%M:%S"), job.name, job.sc.seed or "?", tostring(job.batch),
+            met.consume_n or 0, met.bulk_s or 0, tostring(met.hand_name), tostring(met.hand_level),
+            tostring(met.constellation_xmult), tostring(met.dollars), verdict)
+        log_line(line)
+        s.results[#s.results + 1] = { job = job, consume = met, total = met.bulk_s }
+        s.i = s.i + 1
+        local next_job = s.jobs[s.i]
+        if next_job and M.is_consume_bulk_scenario(next_job.sc) then
+            s.phase, s.phase_t, s.settle_since = "consume_ready", now(), nil
+        else
+            s.phase, s.phase_t, s.settle_since = "ready", now(), nil
+        end
+        return false
+    elseif s.phase == "shop_ready" then
         if G.STATE ~= G.STATES.SHOP then
             if now() - s.phase_t > WAIT_SHOP_S then return timeout_abort(s, "shop_ready_state") end
             return false
@@ -811,6 +942,10 @@ local function step()
         if not job then
             finish(s, "Bench done. See batchy_bench.log")
             return true
+        end
+        if M.is_consume_bulk_scenario(job.sc) then
+            s.phase, s.phase_t, s.settle_since = "consume_ready", now(), nil
+            return false
         end
         s.settle_since = nil
         Batchy.config.enable_batching = job.batch
@@ -1029,7 +1164,10 @@ function M.start(names, opts)
             if not M.is_shop_scenario(j.sc) then need_nav = true; break end
         end
     end
-    local phase = (ctx == "shop" and first_shop) and "shop_ready" or "ready"
+    local first_consume = jobs[1] and M.is_consume_bulk_scenario(jobs[1].sc)
+    local phase = "ready"
+    if ctx == "shop" and first_shop then phase = "shop_ready"
+    elseif first_consume then phase = "consume_ready" end
     M.state = {
         jobs = jobs, i = 1, phase = phase, phase_t = now(), settle_since = nil,
         results = {}, mismatches = 0, nondeterministic = 0,

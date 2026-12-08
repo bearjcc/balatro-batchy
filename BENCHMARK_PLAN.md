@@ -23,6 +23,7 @@ Open console: **/** (with DebugPlus). Tab opens the debug menu.
 | `batchy_bench heavy_cryptid_retrigger batch off` | One run, batching off |
 | `batchy_bench heavy_cryptid_retrigger batch on` | Same scenario, batching on |
 | `batchy_bench suite` | Full suite: from **shop**, shop-exit jobs first then auto blind; from **blind**, in-blind jobs only |
+| `batchy_bench stress_constellation_1000_planets` | In-blind bulk planet use (Constellation + Hunger parity) |
 | `batchy_bench stress_perkeo_shop_retrigger` | Shop-only: Loopy→Chad→Perkeo chain on `cash_out` (needs shop) |
 | `batchy_bench scaled_loopy on` | Cryptid Loopy at its cap of 40 retriggers over five allowlisted per-card jokers |
 | `batchy_batch status` / `on` / `off` | Toggle batching for A/B |
@@ -72,6 +73,7 @@ Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. 
 | `held_steel_mime_30` | Held | `BATCHY8STL30` | No | 30 held steel (red seal) + Mime; play one card |
 | `held_steel_mime_50` | Held | `BATCHY9STL50` | No | 50 held steel + Mime (batched held x1.5^n) |
 | `held_baron_kings_50` | Held | `BATCHYABRN50` | No | 50 held Kings + Baron + Mime |
+| `stress_constellation_1000_planets` | Consume | `BATCHY1KPLN` | Yes | In-blind **consume bulk**: 1000× `c_mercury` (logical bulk via bench), Pair level +1000, Constellation `x_mult` +0.1×N, Hunger +$3×N; log `CONSUME_BULK` with `bulk_s` and `check=OK` |
 | `stress_perkeo_shop_retrigger` | Shop | `BATCHYPERKSH` | Yes | **Shop only.** Slots: `j_cry_loopy` (1), `j_cry_chad` (2), `j_perkeo` (3). Loopy `retrigger=25`, Chad `retriggers=25` (Chad only retriggers slot 1). Nested `retrigger_joker_check` → hundreds of Perkeo `ending_shop` fires; log `perkeo_triggers` off vs on must match |
 | `stress_perkeo_neg_planets` | Stress | `BATCHYPERKEO` | Yes | 1000 negative `c_mercury`, Perkeo + Constellation |
 | `prob_boredom_retrigger` | RNG | `BATCHYBORED` | Yes | `j_cry_boredom` (never folded) |

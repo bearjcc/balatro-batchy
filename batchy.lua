@@ -46,6 +46,9 @@ local lib = {
 
 SMODS.load_file("lib/batch.lua")()
 Batchy.batch_install(lib)
+local consumable_batch = load_lib("consumable_batch")
+consumable_batch.install()
+Batchy.consumable_batch = consumable_batch
 
 Batchy.bench_scenarios = load_bench("scenarios")
 Batchy.bench_runner = load_bench("runner")

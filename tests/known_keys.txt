@@ -181,6 +181,7 @@ j_cry_boredom
 j_cry_spectrogram
 j_cry_clockwork
 j_cry_lebaron_james
+j_cry_hunger
 j_cry_oil_lamp
 m_cry_echo
 c_mercury

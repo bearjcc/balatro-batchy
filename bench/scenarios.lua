@@ -180,6 +180,18 @@ return {
         description = "Documented only: held gold + blue seals need an end-of-round bench step (not play scoring).",
         needs_cryptid = false,
     },
+    stress_constellation_1000_planets = {
+        label = "stress_constellation_1000_planets",
+        seed = "BATCHY1KPLN",
+        description = "Bulk 1000 planet uses: Pair level +1000, Constellation x_mult +0.1*N, j_cry_hunger +$3*N (batch folds using_consumeable).",
+        needs_cryptid = true,
+        no_suite_chad = true,
+        bench_consume_bulk = true,
+        consume_stack = { key = "c_mercury", qty = 1000, edition = { negative = true } },
+        jokers = { "j_constellation", "j_cry_hunger" },
+        hand = { { rank = "2", suit = "S" }, { rank = "3", suit = "H" } },
+        played_indices = { 1 },
+    },
     stress_perkeo_shop_retrigger = {
         label = "stress_perkeo_shop_retrigger",
         seed = "BATCHYPERKSH",
