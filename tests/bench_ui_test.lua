@@ -1,4 +1,4 @@
--- Loads the real balatro_fast.lua with a stubbed Steamodded/game and exercises the config tab,
+-- Loads the real batchy.lua with a stubbed Steamodded/game and exercises the config tab,
 -- bench buttons and the runner state machine.
 return function(T)
     local check = T.check
@@ -52,13 +52,13 @@ return function(T)
     local logged = {}
     _G.sendInfoMessage = function(m) logged[#logged + 1] = m end
 
-    local f, err = loadfile(root .. "balatro_fast.lua")
-    check(f ~= nil, "balatro_fast.lua parses: " .. tostring(err))
+    local f, err = loadfile(root .. "batchy.lua")
+    check(f ~= nil, "batchy.lua parses: " .. tostring(err))
     if not f then return end
     f()
-    check(BalatroFast.config.min_reps_to_batch == 2, "default min repetitions is 2")
-    check(BalatroFast.bench_scenarios.scaled_loopy ~= nil, "scaled_loopy scenario registered")
-    local sc = BalatroFast.bench_scenarios.scaled_loopy
+    check(Batchy.config.min_reps_to_batch == 2, "default min repetitions is 2")
+    check(Batchy.bench_scenarios.scaled_loopy ~= nil, "scaled_loopy scenario registered")
+    local sc = Batchy.bench_scenarios.scaled_loopy
     check(sc.joker_vars.j_cry_loopy.extra.retrigger == 40, "Loopy scaled to its cap (40)")
 
     -- config tab: narrow layout, six bench buttons, short help rows
@@ -87,39 +87,39 @@ return function(T)
     check(widest <= 14, "widest text row estimate fits the modal (" .. widest .. ")")
 
     -- buttons outside a run / blind give an on-screen status message
-    local btn = G.FUNCS.balatro_fast_bench_btn
+    local btn = G.FUNCS.batchy_bench_btn
     btn({ config = { ref_table = { scenario = "suite" }, id = "suite" } })
-    check(BalatroFast.ui.status:find("Not in a run"), "not in a run => clear message: " .. tostring(BalatroFast.ui.status))
+    check(Batchy.ui.status:find("Not in a run"), "not in a run => clear message: " .. tostring(Batchy.ui.status))
     G.STAGE = "run"; G.STATE = G.STATES.HAND_PLAYED
     btn({ config = { ref_table = { scenario = "suite" } } })
-    check(BalatroFast.ui.status:find("Not in a blind"), "not in a blind => clear message: " .. tostring(BalatroFast.ui.status))
-    check(#events == 0 and BalatroFast.bench_runner.state == nil, "nothing started when not in a blind")
+    check(Batchy.ui.status:find("Not in a blind"), "not in a blind => clear message: " .. tostring(Batchy.ui.status))
+    check(#events == 0 and Batchy.bench_runner.state == nil, "nothing started when not in a blind")
 
     -- in a blind: single scenario runs batch off then on, and finishes
     G.STATE = G.STATES.SELECTING_HAND
     G.OVERLAY_MENU = {}
     btn({ config = { ref_table = { scenario = "light_pair_jolly" } } })
     check(G.OVERLAY_MENU == nil, "overlay menu closed so the game un-pauses")
-    check(#events == 1 and BalatroFast.bench_runner.state ~= nil, "bench state machine registered")
+    check(#events == 1 and Batchy.bench_runner.state ~= nil, "bench state machine registered")
     local guard = 0
-    while BalatroFast.bench_runner.state and guard < 50 do
+    while Batchy.bench_runner.state and guard < 50 do
         guard = guard + 1
         if events[1].func() then break end
     end
     check(played == 2, "light scenario played twice (off, on) - got " .. played)
-    check(BalatroFast.config.enable_batching == true, "batching setting restored after bench")
-    check(BalatroFast.ui.status:find("Bench done"), "completion status: " .. tostring(BalatroFast.ui.status))
+    check(Batchy.config.enable_batching == true, "batching setting restored after bench")
+    check(Batchy.ui.status:find("Bench done"), "completion status: " .. tostring(Batchy.ui.status))
     local lines = 0
     for _, l in ipairs(logged) do if l:find("bench:", 1, true) and l:find("scenario=light_pair_jolly", 1, true) then lines = lines + 1 end end
     check(lines == 2, "two bench lines logged (got " .. lines .. ")")
-    check(BalatroFast.hand_seq == 2, "evaluate_play hook counted two hands")
+    check(Batchy.hand_seq == 2, "evaluate_play hook counted two hands")
 
     -- console path rejects outside a blind
     G.STATE = G.STATES.HAND_PLAYED
-    local msg, lvl = BalatroFast.bench_runner.run_named("scaled_loopy", {})
+    local msg, lvl = Batchy.bench_runner.run_named("scaled_loopy", {})
     check(lvl == "ERROR" and msg:find("Not in a blind"), "console run outside blind errors clearly")
     -- cryptid-only scenario without Cryptid
     G.STATE = G.STATES.SELECTING_HAND; SMODS.Mods = {}
-    msg, lvl = BalatroFast.bench_runner.run_named("scaled_loopy", {})
+    msg, lvl = Batchy.bench_runner.run_named("scaled_loopy", {})
     check(lvl == "ERROR" and msg:find("needs Cryptid"), "Cryptid scenario without Cryptid errors clearly")
 end

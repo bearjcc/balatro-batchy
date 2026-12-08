@@ -1,5 +1,5 @@
 /**
- * balatro_fast: content data and effect schema (draft 1, 8 Dec 2026).
+ * batchy: content data and effect schema (draft 1, 8 Dec 2026).
  *
  * Content (jokers, consumables, decks, sleeves, blinds, enhancements, editions, seals,
  * vouchers, tags, stakes) is plain data: a list of abilities, each one

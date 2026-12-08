@@ -1,5 +1,5 @@
 #!/usr/bin/env luajit
-local root = "/agent/repos/balatro-fast/"
+local root = "/agent/repos/batchy/"
 if arg and arg[0] and arg[0]:find("/") then
     root = (arg[0]:match("(.*/)") or "./"):gsub("tests/$", "")
     if root == "" then root = "./" end
@@ -12,9 +12,9 @@ local function load_mod(path)
     return f()
 end
 
-package.loaded["balatro_fast.lib.num"] = load_mod("lib/num.lua")
-package.loaded["balatro_fast.lib.fold_math"] = load_mod("lib/fold_math.lua")
-local fold = package.loaded["balatro_fast.lib.fold_math"]
+package.loaded["batchy.lib.num"] = load_mod("lib/num.lua")
+package.loaded["batchy.lib.fold_math"] = load_mod("lib/fold_math.lua")
+local fold = package.loaded["batchy.lib.fold_math"]
 local block_fold = load_mod("lib/block_fold.lua")
 local allow = load_mod("lib/allowlist.lua")
 allow.load_pack("vanilla", load_mod("lib/allowlist_vanilla.lua"))
@@ -102,7 +102,7 @@ check(allow.get("j_cry_crustulum") == nil, "crustulum removed")
 check(fold.fold_additive(4, 12) == 48, "add fold sanity")
 
 dofile(root .. "lib/batch.lua")
-BalatroFast.batch_install({
+Batchy.batch_install({
     fold_math = fold,
     allowlist = allow,
     guards = load_mod("lib/guards.lua"),

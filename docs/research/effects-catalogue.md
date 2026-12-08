@@ -1,10 +1,10 @@
-# balatro_fast: effect catalogue and schema notes
+# batchy: effect catalogue and schema notes
 
 Draft 1, 8 Dec 2026 (NZDT). Built from public sources only; Bear's copy of Balatro is not on minttop yet. The schema is in `effect-schema.ts` beside this file, and `effect-schema.check.ts` tests its fold maths against step-by-step evaluation (12/12 pass).
 
 ## 1. Sources
 
-Shallow clones in `/workspace/balatro-fast-research/sources/`:
+Shallow clones in `/workspace/batchy-research/sources/`:
 
 | Repo | Folder | Commit | Commit date | Version |
 | --- | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Helper outputs: `classify_cryptid.py` → `cryptid_items.json` (one row per Cryp
 - Cryptid adds a `forcetrigger` branch to 169 jokers. `lib/forcetrigger.lua` is about 1,300 lines that re-describe vanilla joker effects by hand, because vanilla effects are code, not data.
 - Amulet's fix (`talisman/coroutine.lua`, `noanims.lua`) counts `calculate_joker` calls and yields every 250 calls or 0.03 s. Its no-animations mode skips juice, status text and money animations. It forces garbage collection once Lua memory passes 1 GB. **Per-trigger cost is unchanged; Amulet only spreads it over frames.**
 
-**Conclusion:** cost comes from the number of evaluations, the sweeps across contexts, and the queued events. Arithmetic is a small share. balatro_fast should never execute or display one repetition at a time.
+**Conclusion:** cost comes from the number of evaluations, the sweeps across contexts, and the queued events. Arithmetic is a small share. batchy should never execute or display one repetition at a time.
 
 ## 3. Effect taxonomy
 
@@ -87,7 +87,7 @@ Vanilla reference (`vanilla-ref/game.lua`): 150 jokers, 22 Tarot, 12 Planet, 18 
 - Blind size at high ante: vanilla hits naneinf around ante 39. Amulet's BigAnte makes the ante a Big.
 - Money and retrigger counts in Cryptid's endless runs.
 
-The last three are why Talisman broke so many mods: comparisons all over the code base met table numbers. In balatro_fast **every numeric field is a `Num`** (float fast path, promoted to `Decimal`), and conditions compare through one helper.
+The last three are why Talisman broke so many mods: comparisons all over the code base met table numbers. In batchy **every numeric field is a `Num`** (float fast path, promoted to `Decimal`), and conditions compare through one helper.
 
 **Cryptid's ^ and hyper ops:** Cryptid content uses only `emult`/`echips` (^). Amulet registers ^, ^^, ^^^ and `hyper` ({n} arrows, any n) for chips, mult and score through `OmegaNum:arrow(n, a)`. Values can still climb into tetration territory because ^ repeats: (m^a)^b… = m^(a·b·…), and the scaling exponents compound. In practice, Cryptid runs end at about e-towers of height 2 to 4.
 
@@ -152,10 +152,10 @@ Speed check: 1e6 sequential `mul`s take 433 ms, and drift in the 6th significant
 - break_eternity via one `decimal.ts` module with closed-form helpers (`applyRate`, `towerExp`).
 - Bots scoring in log10 space.
 
-**Different in balatro_fast:**
+**Different in batchy:**
 
 - Scalarium effects are verbs with no conditions or triggers (the board decides when they run). Balatro needs `Ability { on, when, do }`.
-- Scalarium resolves Body by Body with a fixed formula. balatro_fast needs a general plan/fold layer because retriggers and copies are content-driven.
+- Scalarium resolves Body by Body with a fixed formula. batchy needs a general plan/fold layer because retriggers and copies are content-driven.
 - Purity tagging and the per-effect `script` escape hatch are new.
 - Numbers everywhere are `Num`. Scalarium only uses Decimal for Energy.
 - Content packs need toggles (`pack`), and sleeves need per-deck overrides.

@@ -1,15 +1,17 @@
 {
-  "id": "BalatroFast",
-  "name": "BalatroFast",
-  "display_name": "Balatro Fast",
-  "author": ["Bear"],
+  "id": "batchy",
+  "name": "Batchy",
+  "display_name": "Batchy",
+  "author": [
+    "Bear"
+  ],
   "description": "Batches safe retrigger scoring for vanilla, Cryptid, and allowlisted mods.",
-  "prefix": "bfast",
-  "main_file": "balatro_fast.lua",
+  "prefix": "batchy",
+  "main_file": "batchy.lua",
   "priority": 5,
   "badge_colour": "3d5a80",
   "badge_text_colour": "FFFFFF",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": [
     "Steamodded (>=1.0.0~BETA-0827c)"
   ]

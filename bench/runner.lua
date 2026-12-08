@@ -3,7 +3,7 @@
 -- resulting score for batching on vs off.
 local M = {}
 
-local LOG_FILE = "balatro_fast_bench.log"
+local LOG_FILE = "batchy_bench.log"
 M.suite_names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy" }
 
 local function now()
@@ -12,7 +12,7 @@ local function now()
 end
 
 local function info(msg)
-    if type(sendInfoMessage) == "function" then sendInfoMessage(msg, "BalatroFast") else print(msg) end
+    if type(sendInfoMessage) == "function" then sendInfoMessage(msg, "Batchy") else print(msg) end
 end
 
 local function log_line(s)
@@ -130,7 +130,7 @@ function M.apply_scenario(sc)
 end
 
 function M.available(name)
-    local sc = BalatroFast.bench_scenarios[name]
+    local sc = Batchy.bench_scenarios[name]
     if not sc then return false, "Unknown scenario: " .. tostring(name) end
     if sc.needs_cryptid and not (SMODS.Mods and SMODS.Mods.Cryptid) then
         return false, name .. " needs Cryptid."
@@ -139,9 +139,9 @@ function M.available(name)
 end
 
 local function finish(state, msg)
-    BalatroFast.config.enable_batching = state.restore_batch
-    BalatroFast.ui = BalatroFast.ui or {}
-    BalatroFast.ui.status = msg
+    Batchy.config.enable_batching = state.restore_batch
+    Batchy.ui = Batchy.ui or {}
+    Batchy.ui.status = msg
     M.state = nil
     M.notify(msg)
 end
@@ -162,27 +162,27 @@ local function step()
         end
         local job = s.jobs[s.i]
         if not job then
-            finish(s, "Bench done. See balatro_fast_bench.log")
+            finish(s, "Bench done. See batchy_bench.log")
             return true
         end
-        BalatroFast.config.enable_batching = job.batch
+        Batchy.config.enable_batching = job.batch
         local ok, err = M.apply_scenario(job.sc)
         if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
-        s.seq0 = BalatroFast.hand_seq or 0
+        s.seq0 = Batchy.hand_seq or 0
         s.t0 = now()
         s.phase, s.phase_t = "playing", now()
-        BalatroFast.ui.status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
+        Batchy.ui.status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
         G.FUNCS.play_cards_from_highlighted()
         return false
     elseif s.phase == "playing" then
-        local last = BalatroFast.last_hand
+        local last = Batchy.last_hand
         local scored = last and last.seq > s.seq0
         if scored and G.STATE == G.STATES.SELECTING_HAND then
             local job = s.jobs[s.i]
             local line = string.format(
                 "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | total_s=%.2f | folded=%d folded_triggers=%d ui_suppressed=%d | score=%s",
                 os.date("%Y-%m-%dT%H:%M:%S"), job.name, job.sc.seed or "?", tostring(job.batch),
-                tostring(BalatroFast.config.presentation), tostring(BalatroFast.config.min_reps_to_batch),
+                tostring(Batchy.config.presentation), tostring(Batchy.config.min_reps_to_batch),
                 last.seconds, now() - s.t0, last.folded, last.folded_reps, last.suppressed,
                 fmt_chips(G.GAME.chips))
             log_line(line)
@@ -201,7 +201,7 @@ end
 -- names: list of scenario names (suite repeats each with batching off, then on)
 function M.start(names, opts)
     opts = opts or {}
-    BalatroFast.ui = BalatroFast.ui or { status = "" }
+    Batchy.ui = Batchy.ui or { status = "" }
     if M.state then return false, "Bench already running." end
     local ok, why = M.in_blind()
     if not ok then return false, why end
@@ -213,12 +213,12 @@ function M.start(names, opts)
     local batches = opts.batch == nil and { false, true } or { opts.batch }
     for _, b in ipairs(batches) do
         for _, n in ipairs(names) do
-            jobs[#jobs + 1] = { name = n, sc = BalatroFast.bench_scenarios[n], batch = b }
+            jobs[#jobs + 1] = { name = n, sc = Batchy.bench_scenarios[n], batch = b }
         end
     end
     M.state = {
         jobs = jobs, i = 1, phase = "ready", phase_t = now(), results = {},
-        restore_batch = BalatroFast.config.enable_batching,
+        restore_batch = Batchy.config.enable_batching,
     }
     G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step }), "other")
     return true, string.format("Bench started: %d runs. Log: %s", #jobs, M.bench_log_path())
@@ -250,7 +250,7 @@ end
 
 function M.list()
     local lines = {}
-    for k, v in pairs(BalatroFast.bench_scenarios) do
+    for k, v in pairs(Batchy.bench_scenarios) do
         lines[#lines + 1] = k .. " - " .. (v.description or "")
     end
     table.sort(lines)

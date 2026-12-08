@@ -96,10 +96,10 @@ return function(T)
             end
             card.repetition_trigger = nil
         end
-        _G.BalatroFast = { config = { enable_batching = true, min_reps_to_batch = 2, presentation = "instant", skip_per_trigger_ui = true } }
-        for k, v in pairs(o.cfg or {}) do BalatroFast.config[k] = v end
+        _G.Batchy = { config = { enable_batching = true, min_reps_to_batch = 2, presentation = "instant", skip_per_trigger_ui = true } }
+        for k, v in pairs(o.cfg or {}) do Batchy.config[k] = v end
         T.dofile("lib/batch.lua")
-        BalatroFast.batch_install({
+        Batchy.batch_install({
             fold_math = T.fold, allowlist = allow, guards = T.guards, presentation = T.presentation, block_fold = block_fold,
         })
         return W
@@ -110,7 +110,7 @@ return function(T)
     local function run_both(o)
         local base_card = function() return { config = { center = { key = o.card_key or "c_base" } }, edition = o.edition, seal = o.seal } end
         new_world(o); local ctx = { cardarea = "play" }
-        BalatroFast._orig_score_card(base_card(), ctx)
+        Batchy._orig_score_card(base_card(), ctx)
         local vanilla = snapshot()
         new_world(o); ctx = { cardarea = "play" }
         SMODS.score_card(base_card(), ctx)
@@ -139,10 +139,10 @@ return function(T)
     do
         new_world({ n = 5, jokers = { { key = "j_smiley", mult = 5 } } })
         G.FUNCS.evaluate_play = function() SMODS.score_card({ config = { center = { key = "c_base" } } }, {}) end
-        BalatroFast._eval_hooked = nil
-        check(BalatroFast.hook_evaluate_play(), "hook installs when G.FUNCS.evaluate_play exists")
+        Batchy._eval_hooked = nil
+        check(Batchy.hook_evaluate_play(), "hook installs when G.FUNCS.evaluate_play exists")
         G.FUNCS.evaluate_play()
-        local lh = BalatroFast.last_hand
+        local lh = Batchy.last_hand
         check(lh and lh.folded == 1 and lh.folded_reps == 5 and lh.candidates == 1, "stats: folded block counted")
         check(lh and lh.summary:find("folded=1", 1, true) ~= nil, "summary line mentions folded count")
     end
@@ -162,8 +162,8 @@ return function(T)
     do
         new_world({ n = 5, jokers = { { key = "j_ceremonial", mult = 5 } } })
         G.FUNCS.evaluate_play = function() SMODS.score_card({ config = { center = { key = "c_base" } } }, {}) end
-        BalatroFast._eval_hooked = nil; BalatroFast.hook_evaluate_play(); G.FUNCS.evaluate_play()
-        local lh = BalatroFast.last_hand
+        Batchy._eval_hooked = nil; Batchy.hook_evaluate_play(); G.FUNCS.evaluate_play()
+        local lh = Batchy.last_hand
         check(lh.rejects["not allowlisted: j_ceremonial"] == 1, "reject reason recorded")
         check(lh.suppressed == 1 and lh.folded == 0, "suppressed counted, nothing folded")
     end
@@ -196,7 +196,7 @@ return function(T)
         local ok, err = pcall(SMODS.score_card, { config = { center = { key = "c_base" } } }, {})
         check(not ok and tostring(err):find("boom"), "F: error propagates")
         check(_G.card_eval_status_text == ces and _G.update_hand_text == uht, "F: globals intact after error")
-        check(BalatroFast._fold_context == nil, "F: fold context cleared after error")
+        check(Batchy._fold_context == nil, "F: fold context cleared after error")
     end
 
     -- G: Loopy-style expansion: every allowlisted joker effect repeated 41x inside the block
@@ -216,7 +216,7 @@ return function(T)
             end
         end
         local function card(ed) return { config = { center = { key = "c_base" } }, edition = ed and { key = ed } } end
-        ed_world(); BalatroFast._orig_score_card(card("e_foil"), {}); local v = snapshot()
+        ed_world(); Batchy._orig_score_card(card("e_foil"), {}); local v = snapshot()
         ed_world(); SMODS.score_card(card("e_foil"), {}); local o = snapshot()
         same(v, o, "H foil"); check(o.ces == 0 and o.uht == 1, "H: foil card folds")
         ed_world(); SMODS.score_card(card("e_negative"), {}); local n = snapshot()

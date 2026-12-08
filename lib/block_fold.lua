@@ -1,5 +1,5 @@
-local fold_math = require("balatro_fast.lib.fold_math")
-local Num = require("balatro_fast.lib.num")
+local fold_math = require("batchy.lib.fold_math")
+local Num = require("batchy.lib.num")
 
 local M = {}
 

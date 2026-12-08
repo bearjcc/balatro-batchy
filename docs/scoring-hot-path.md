@@ -21,10 +21,10 @@ Per repetition (685+): `eval_card` at 692; joker individual at 693–699; chips/
 
 `EventManager:update` (`engine/event.lua` **171–193**): advances on **`queue_dt = 1/60`**; completed events removed with **`table.remove(v, i)`**, so long queues cost more per frame.
 
-**Implication:** lag is often **events x delay**, not arithmetic. Skipping or batching UI (`SMODS.no_resolve`, Amulet no-anims, BalatroFast instant presentation) is a separate win from retrigger batching.
+**Implication:** lag is often **events x delay**, not arithmetic. Skipping or batching UI (`SMODS.no_resolve`, Amulet no-anims, Batchy instant presentation) is a separate win from retrigger batching.
 
-## BalatroFast vs vanilla path
+## Batchy vs vanilla path
 
-Bear's inventory: **Lovely 0.10** present; **Steamodded / Cryptid / Amulet not in Mods yet** (only BMM-Compat). BalatroFast **requires Steamodded**; it wraps **`SMODS.score_card`** (`smods/src/utils.lua`), not the vanilla loop above directly. With Steamodded, played-card scoring still flows through `score_card` -> `trigger_effects` -> `calculate_individual_effect`, which enqueue similar UI unless suppressed.
+Bear's inventory: **Lovely 0.10** present; **Steamodded / Cryptid / Amulet not in Mods yet** (only BMM-Compat). Batchy **requires Steamodded**; it wraps **`SMODS.score_card`** (`smods/src/utils.lua`), not the vanilla loop above directly. With Steamodded, played-card scoring still flows through `score_card` -> `trigger_effects` -> `calculate_individual_effect`, which enqueue similar UI unless suppressed.
 
-Install order for target workload: **Steamodded** -> **Amulet** -> **Cryptid** -> **BalatroFast** (+ optional **DebugPlus** for bench console).
+Install order for target workload: **Steamodded** -> **Amulet** -> **Cryptid** -> **Batchy** (+ optional **DebugPlus** for bench console).

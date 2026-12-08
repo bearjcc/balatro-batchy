@@ -7,9 +7,9 @@ end
 
 local function log(msg)
     if type(sendInfoMessage) == "function" then
-        sendInfoMessage(msg, "BalatroFast")
+        sendInfoMessage(msg, "Batchy")
     else
-        print("[BalatroFast] " .. msg)
+        print("[Batchy] " .. msg)
     end
 end
 
@@ -25,7 +25,7 @@ local function reject_summary(rejects)
     return table.concat(parts, "; ")
 end
 
-function BalatroFast.hand_summary(st, cfg, seconds)
+function Batchy.hand_summary(st, cfg, seconds)
     return string.format(
         "hand: scored_cards=%d multi_trigger=%d fold_candidates=%d folded=%d (triggers folded=%d) ui_suppressed=%d | batching=%s presentation=%s min_reps=%s | eval=%.4fs | not folded: %s",
         st.scored, st.multi, st.candidates, st.folded, st.folded_reps, st.suppressed,
@@ -34,54 +34,54 @@ function BalatroFast.hand_summary(st, cfg, seconds)
 end
 
 -- Wrap G.FUNCS.evaluate_play once: per-hand stats, one summary line, timing.
-function BalatroFast.hook_evaluate_play()
-    if BalatroFast._eval_hooked then return true end
+function Batchy.hook_evaluate_play()
+    if Batchy._eval_hooked then return true end
     if not (G and G.FUNCS and G.FUNCS.evaluate_play) then return false end
-    BalatroFast._eval_hooked = true
+    Batchy._eval_hooked = true
     local orig = G.FUNCS.evaluate_play
-    BalatroFast.hand_seq = BalatroFast.hand_seq or 0
+    Batchy.hand_seq = Batchy.hand_seq or 0
     G.FUNCS.evaluate_play = function(...)
         local st = new_stats()
-        BalatroFast.stats = st
+        Batchy.stats = st
         local t0 = now()
         local ret = orig(...)
         local dt = now() - t0
-        BalatroFast.stats = nil
-        BalatroFast.hand_seq = BalatroFast.hand_seq + 1
+        Batchy.stats = nil
+        Batchy.hand_seq = Batchy.hand_seq + 1
         st.seconds = dt
-        st.seq = BalatroFast.hand_seq
-        st.summary = BalatroFast.hand_summary(st, BalatroFast.config, dt)
-        BalatroFast.last_hand = st
-        if BalatroFast.config.log_hands ~= false then log(st.summary) end
+        st.seq = Batchy.hand_seq
+        st.summary = Batchy.hand_summary(st, Batchy.config, dt)
+        Batchy.last_hand = st
+        if Batchy.config.log_hands ~= false then log(st.summary) end
         return ret
     end
     return true
 end
 
-function BalatroFast.batch_install(lib)
+function Batchy.batch_install(lib)
     fold_math = lib.fold_math
     allowlist = lib.allowlist
     guards = lib.guards
     presentation = lib.presentation
     block_fold = lib.block_fold
 
-    BalatroFast._orig_score_card = SMODS.score_card
-    BalatroFast.hook_evaluate_play()
+    Batchy._orig_score_card = SMODS.score_card
+    Batchy.hook_evaluate_play()
 
     SMODS.score_card = function(card, context)
-        BalatroFast.hook_evaluate_play() -- lazy: G.FUNCS may not have existed at mod load
-        if not presentation.folding_enabled(BalatroFast.config) then
-            return BalatroFast._orig_score_card(card, context)
+        Batchy.hook_evaluate_play() -- lazy: G.FUNCS may not have existed at mod load
+        if not presentation.folding_enabled(Batchy.config) then
+            return Batchy._orig_score_card(card, context)
         end
         if not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
-            return BalatroFast._orig_score_card(card, context)
+            return Batchy._orig_score_card(card, context)
         end
-        return BalatroFast.score_card_batched(card, context)
+        return Batchy.score_card_batched(card, context)
     end
 end
 
 -- Apply a folded block to the running totals. Returns false if the block cannot be folded.
-function BalatroFast.apply_folded_block(ops, times, scored_card)
+function Batchy.apply_folded_block(ops, times, scored_card)
     local fc, fm = block_fold.fold_block(ops, times, hand_chips, mult)
     if not fc then return false end
     hand_chips = mod_chips(fc)
@@ -93,7 +93,7 @@ function BalatroFast.apply_folded_block(ops, times, scored_card)
         if params.chips then params.chips.current = hand_chips end
         if params.mult then params.mult.current = mult end
     end
-    presentation.after_fold(BalatroFast.config, times, scored_card)
+    presentation.after_fold(Batchy.config, times, scored_card)
     return true
 end
 
@@ -110,9 +110,9 @@ end
 --  * otherwise, for multi-trigger blocks that still run, per-trigger UI is silenced when
 --    skip_per_trigger_ui is on;
 --  * blocks that cannot be folded run in exactly the vanilla order.
-function BalatroFast.score_card_batched(card, context)
-    local cfg = BalatroFast.config
-    local st = BalatroFast.stats
+function Batchy.score_card_batched(card, context)
+    local cfg = Batchy.config
+    local st = Batchy.stats
     local min_r = math.max(2, tonumber(cfg.min_reps_to_batch) or 2)
     local suppress_ok = presentation.ui_suppression_enabled(cfg)
     local restore = nil
@@ -122,7 +122,7 @@ function BalatroFast.score_card_batched(card, context)
     local rep_k = debuffed and "debuffed_repetition" or "repetition"
     local main_k = debuffed and "debuffed_main_scoring" or "main_scoring"
 
-    BalatroFast._fold_context = context
+    Batchy._fold_context = context
     if st then st.scored = st.scored + 1 end
 
     local ok, err = pcall(function()
@@ -181,7 +181,7 @@ function BalatroFast.score_card_batched(card, context)
                     compute_reps(effects)
                     pre_reps = true
                     if st then st.candidates = st.candidates + 1 end
-                    if #reps >= min_r and BalatroFast.apply_folded_block(ops, #reps, card) then
+                    if #reps >= min_r and Batchy.apply_folded_block(ops, #reps, card) then
                         folded = true
                         if st then
                             st.folded = st.folded + 1
@@ -218,7 +218,7 @@ function BalatroFast.score_card_batched(card, context)
     end)
 
     if restore then restore() end
-    BalatroFast._fold_context = nil
+    Batchy._fold_context = nil
     card.repetition_trigger = nil
     if not ok then error(err, 0) end
 end

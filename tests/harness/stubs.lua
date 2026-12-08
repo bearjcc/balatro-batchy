@@ -22,5 +22,5 @@ _G.G = _G.G or {}
 G.C = { FILTER = { 1, 1, 1, 1 }, UI = { TEXT_LIGHT = { 1, 1, 1, 1 } } }
 G.hand = { cards = {} }
 
-_G.BalatroFast = _G.BalatroFast or {}
-BalatroFast.config = { enable_batching = true, min_reps_to_batch = 4, presentation = "instant", skip_per_trigger_ui = true }
+_G.Batchy = _G.Batchy or {}
+Batchy.config = { enable_batching = true, min_reps_to_batch = 4, presentation = "instant", skip_per_trigger_ui = true }

@@ -1,4 +1,4 @@
-local Num = require("balatro_fast.lib.num")
+local Num = require("batchy.lib.num")
 
 local M = {}
 

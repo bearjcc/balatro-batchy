@@ -1,4 +1,4 @@
-# BalatroFast
+# Batchy
 
 Steamodded + Lovely mod for **Bear** (private): speeds up retrigger-heavy scoring by **batching allowlisted pure effects**. Anything not allowlisted runs unchanged.
 
@@ -49,13 +49,13 @@ hand: scored_cards=5 multi_trigger=5 fold_candidates=5 folded=5 (triggers folded
 
 ## Bench
 
-Config tab (Mods > Balatro Fast > Config) has buttons for each scenario and the suite; they need a blind with your hand showing and close the menu before playing. Console (DebugPlus) below does the same.
+Config tab (Mods > Batchy > Config) has buttons for each scenario and the suite; they need a blind with your hand showing and close the menu before playing. Console (DebugPlus) below does the same.
 
 See [BENCHMARK_PLAN.md](BENCHMARK_PLAN.md). Quick start (DebugPlus):
 
 ```
-bfast_bench list
-bfast_bench suite
+batchy_bench list
+batchy_bench suite
 ```
 
 ## Install

@@ -3,7 +3,7 @@
 return {
     light_pair_jolly = {
         label = "light_pair_jolly",
-        seed = "BFAST1LIGHT",
+        seed = "BATCHY1LIGHT",
         description = "Pair hand, Jolly Joker, foil 2s, no mod retriggers.",
         needs_cryptid = false,
         jokers = { "j_jolly" },
@@ -18,7 +18,7 @@ return {
     },
     medium_hack_red = {
         label = "medium_hack_red",
-        seed = "BFAST2MED",
+        seed = "BATCHY2MED",
         description = "Hack + red seals on 2-5 line; vanilla retrigger stack.",
         needs_cryptid = false,
         jokers = { "j_hack", "j_jolly" },
@@ -33,7 +33,7 @@ return {
     },
     heavy_cryptid_retrigger = {
         label = "heavy_cryptid_retrigger",
-        seed = "BFAST3HEAVY",
+        seed = "BATCHY3HEAVY",
         description = "Cryptid M Stack, Iterum, Chad, polychrome glass line.",
         needs_cryptid = true,
         jokers = { "j_cry_mstack", "j_cry_iterum", "j_cry_chad", "j_cavendish" },
@@ -53,7 +53,7 @@ return {
     },
     pathological_canvas_chain = {
         label = "pathological_canvas_chain",
-        seed = "BFAST4PATH",
+        seed = "BATCHY4PATH",
         description = "Canvas + Blueprint + Brainstorm + many pure xmult jokers (stress copy/retrigger guards).",
         needs_cryptid = true,
         jokers = { "j_cry_canvas", "j_blueprint", "j_brainstorm", "j_cavendish", "j_stencil", "j_abstract" },
@@ -68,7 +68,7 @@ return {
     },
     scaled_loopy = {
         label = "scaled_loopy",
-        seed = "BFAST5LOOPY",
+        seed = "BATCHY5LOOPY",
         description = "Cryptid Loopy maxed (40 joker retriggers) over 5 allowlisted per-card jokers; diamond flush with red seals + polychrome.",
         needs_cryptid = true,
         jokers = { "j_cry_loopy", "j_greedy_joker", "j_smiley", "j_scholar", "j_fibonacci", "j_even_steven" },
