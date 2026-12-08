@@ -17,6 +17,25 @@ end
 
 local Num = require("batchy.lib.num")
 
+local function load_bench_state()
+    local tried = {}
+    local function go(base)
+        if not base or tried[base] then return end
+        tried[base] = true
+        local f = loadfile(base .. "bench/state.lua")
+        if f then return f() end
+    end
+    if Batchy and Batchy.path then
+        local m = go(Batchy.path)
+        if m then return m end
+    end
+    local f = loadfile("bench/state.lua")
+    if f then return f() end
+    error("Batchy: bench/state.lua missing")
+end
+local bench_state = load_bench_state()
+M.bench_state = bench_state
+
 local function info(msg)
     if type(sendInfoMessage) == "function" then sendInfoMessage(msg, "Batchy") else print(msg) end
 end
@@ -85,14 +104,17 @@ local function score_log10(v)
             local l = tonumber(tostring(v:log10()))
             if l then return l end
         end
-        -- Amulet prints big values as "1.762e3,181"
-        local m, e = tostring(v):match("^([%d%.]+)e([%d,]+)$")
-        if m and e then return math.log(tonumber(m), 10) + tonumber((e:gsub(",", ""))) end
-        local n = tonumber(tostring(v))
-        if n and n > 0 then return math.log(n, 10) end
+        local s = tostring(v)
+        -- Amulet big values: "1.762e3,181"
+        local m, e = s:match("^([%d%.]+)e([%d,]+)$")
+        if m and e then return math.log(tonumber(m)) / math.log(10) + tonumber((e:gsub(",", ""))) end
+        -- Comma-grouped plain scores from fmt (e.g. 23,985)
+        local plain = tonumber((s:gsub(",", "")))
+        if plain and plain > 0 then return math.log(plain) / math.log(10) end
     end)
     return ok and r or nil
 end
+M.score_log10 = score_log10
 
 -- The game queues the final chips update, hand draw and state change as blocking events on the
 -- base queue. The queue is never empty (recurring UI uses blocking=false), so "drained" means no
@@ -182,19 +204,6 @@ M.read_hand_score = read_hand_score
 M.play_diag = play_diag
 M.chips_gt_zero = chips_gt_zero
 
-local function clear_run_areas()
-    if G.hand then G.hand.highlighted = {} end
-    if G.jokers and G.jokers.cards then
-        for i = #G.jokers.cards, 1, -1 do
-            local c = G.jokers.cards[i]
-            if c.remove_from_deck then c:remove_from_deck() end
-            c:remove()
-        end
-    end
-    if G.hand and G.hand.cards then
-        for i = #G.hand.cards, 1, -1 do G.hand.cards[i]:remove() end
-    end
-end
 
 local function spawn_joker(key, extra)
     local center = G.P_CENTERS[key]
@@ -223,8 +232,9 @@ end
 function M.apply_scenario(sc)
     local bad = M.validate(sc)
     if #bad > 0 then return false, "unknown keys: " .. table.concat(bad, ", ") end
-    clear_run_areas()
-    if sc.seed and G.GAME.pseudorandom then G.GAME.pseudorandom.seed = sc.seed end
+    if M.state and M.state.baseline then bench_state.restore(M.state.baseline) end
+    bench_state.apply_seed(sc and sc.seed)
+    bench_state.clear_run_areas()
     -- keep the blind unwinnable and hands/discards plentiful so the bench never ends the round
     G.GAME.chips = big(0)
     G.GAME.blind.chips = unbeatable()
@@ -287,12 +297,17 @@ local function finish(state, msg)
         M.state = nil
         return
     end
-    Batchy.config.enable_batching = state.restore_batch
+    if Batchy and Batchy.config and state.restore_batch ~= nil then
+        Batchy.config.enable_batching = state.restore_batch
+    end
     if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
         Talisman.config_file.disable_anims = state.restore_anims
     end
     if state.mismatches and state.mismatches > 0 then
         msg = string.format("%s  !! %d MISMATCH (batched score differs from vanilla) !!", msg, state.mismatches)
+    end
+    if state.nondeterministic and state.nondeterministic > 0 then
+        msg = string.format("%s  !! %d NONDETERMINISTIC (vanilla pass differed) !!", msg, state.nondeterministic)
     end
     Batchy.ui = Batchy.ui or {}
     Batchy.ui.status = msg
@@ -332,20 +347,46 @@ local function fmt_chips(v)
     return tostring(v)
 end
 
--- Compare the batched score with the unbatched one for the same scenario.
+local function scores_match(ref, score)
+    local la, lb = score_log10(ref), score_log10(score)
+    if Num.close(ref, score, 1e-9) then return true end
+    if la and lb and math.abs(la - lb) <= 1e-9 * math.max(1, math.abs(la)) and tostring(ref) == tostring(score) then return true end
+    return false
+end
+M.scores_match = scores_match
+
+-- Compare batched vs vanilla, or control passes (vanilla twice).
 local function check_pair(s, job, score)
     s.scores = s.scores or {}
+    s.control_scores = s.control_scores or {}
+    if job.control_pass then
+        local key = job.name
+        if job.control_pass == 1 then
+            s.control_scores[key] = score
+            return "control-1"
+        end
+        local ref = s.control_scores[key]
+        if ref == nil then return "no-control-ref" end
+        if scores_match(ref, score) then return "OK" end
+        s.nondeterministic = (s.nondeterministic or 0) + 1
+        local msg = string.format("NONDETERMINISTIC %s: pass1=%s (log10=%s) pass2=%s (log10=%s)", key,
+            tostring(ref), score_log10(ref) and string.format("%.4f", score_log10(ref)) or "?",
+            tostring(score), score_log10(score) and string.format("%.4f", score_log10(score)) or "?")
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "NONDETERMINISTIC"
+    end
     if not job.batch then
         s.scores[job.name] = score
         return "n/a"
     end
     local ref = s.scores[job.name]
     if ref == nil then return "no-reference" end
-    local la, lb = score_log10(ref), score_log10(score)
-    if Num.close(ref, score, 1e-9) or (la and lb and math.abs(la - lb) <= 1e-9 * math.max(1, math.abs(la)) and tostring(ref) == tostring(score)) then return "OK" end
+    if scores_match(ref, score) then return "OK" end
     s.mismatches = (s.mismatches or 0) + 1
-    local msg = string.format("MISMATCH %s: vanilla=%s (1e%s) batched=%s (1e%s)", job.name,
-        tostring(ref), tostring(score_log10(ref)), tostring(score), tostring(score_log10(score)))
+    local msg = string.format("MISMATCH %s: vanilla=%s (log10=%s) batched=%s (log10=%s)", job.name,
+        tostring(ref), score_log10(ref) and string.format("%.4f", score_log10(ref)) or "?",
+        tostring(score), score_log10(score) and string.format("%.4f", score_log10(score)) or "?")
     if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
     log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
     return "MISMATCH"
@@ -377,9 +418,10 @@ local function step()
         s.t_score = nil
         s.t0 = now()
         s.phase, s.phase_t, s.settle_since = "playing", now(), nil
-        local status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
+        local batch_lbl = job.control_pass and ("control-" .. job.control_pass) or tostring(job.batch)
+        local status = string.format("Running %s (batch %s) %d/%d", job.name, batch_lbl == "true" and "on" or (batch_lbl == "false" and "off" or batch_lbl), s.i, #s.jobs)
         Batchy.ui.status = status
-        log_line(string.format("START scenario=%s | batch=%s | run %d/%d", job.name, tostring(job.batch), s.i, #s.jobs))
+        log_line(string.format("START scenario=%s | batch=%s | run %d/%d", job.name, batch_lbl, s.i, #s.jobs))
         M.notify(status)
         G.FUNCS.play_cards_from_highlighted()
         return false
@@ -446,6 +488,7 @@ function M.parse_suite_console_args(args)
         if type(a) == "string" then
             local sk = a:match("^skip=(.+)$")
             if sk then extra.skip = M.parse_skip_list(sk) end
+            if a == "control" then extra.control = true end
         end
     end
     return extra
@@ -456,6 +499,16 @@ function M.build_jobs(names, opts)
     local skip_set = {}
     for _, n in ipairs(opts.skip or {}) do skip_set[n] = true end
     local jobs = {}
+    if opts.control then
+        for _, n in ipairs(names) do
+            if not skip_set[n] then
+                local sc = Batchy.bench_scenarios[n]
+                jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 1 }
+                jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 2 }
+            end
+        end
+        return jobs, opts.skip or {}
+    end
     local batches = opts.batch == nil and { false, true } or { opts.batch }
     for _, b in ipairs(batches) do
         for _, n in ipairs(names) do
@@ -487,10 +540,12 @@ function M.start(names, opts)
     if #jobs == 0 then return false, "Bench: no runs left (all scenarios skipped?)." end
     M.state = {
         jobs = jobs, i = 1, phase = "ready", phase_t = now(), settle_since = nil,
-        results = {}, mismatches = 0,
+        results = {}, mismatches = 0, nondeterministic = 0,
         restore_batch = Batchy.config.enable_batching,
+        baseline = bench_state.capture(),
     }
-    log_line(string.format("START suite | runs=%d | log=%s", #jobs, M.bench_log_path()))
+    local mode = opts.control and "control" or "ab"
+    log_line(string.format("START suite | mode=%s | runs=%d | log=%s", mode, #jobs, M.bench_log_path()))
     if #skipped > 0 then
         log_line("SKIP scenarios | " .. table.concat(skipped, ", "))
     end

@@ -61,7 +61,7 @@ Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. 
 
 Caps (Cryptid 0.5.17d source): Loopy `immutable.limit` 40, M Stack `max_retriggers` 40, Iterum `max_repetitions` 40, Chad `max_retriggers` 25. Joker-retriggering jokers (Chad, Loopy) multiply a retriggered joker's repetitions, so counts compound: 40 x (1 + 25 + 40).
 
-Seeds are written into `G.GAME.pseudorandom.seed` when the scenario is applied (deterministic draws where the game respects that field).
+Each scenario restores a bench-start snapshot of `G.GAME.hands` and `G.GAME.pseudorandom`, then re-initialises per-stream hashes from the scenario seed. `batchy_bench suite control` runs two vanilla passes and flags `NONDETERMINISTIC` if they differ.
 
 ## DebugPlus: build on or replace?
 

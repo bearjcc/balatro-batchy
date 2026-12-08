@@ -117,6 +117,7 @@ local T = {
 }
 local batch_tests = loadfile(root .. "tests/batch_test.lua")
 batch_tests()(T)
+loadfile(root .. "tests/bench_state_test.lua")()(T)
 loadfile(root .. "tests/bench_runner_test.lua")()(T)
 loadfile(root .. "tests/bench_ui_test.lua")()(T)
 

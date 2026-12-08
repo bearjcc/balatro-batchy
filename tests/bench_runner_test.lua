@@ -4,7 +4,8 @@ return function(T)
     local root = T.root
 
     package.loaded["batchy.lib.num"] = package.loaded["batchy.lib.num"] or T.load_mod("lib/num.lua")
-    _G.Batchy = _G.Batchy or { config = { enable_batching = true }, ui = {} }
+    _G.Batchy = _G.Batchy or { path = root, config = { enable_batching = true }, ui = {} }
+    Batchy.path = root
     _G.sendInfoMessage = function() end
     local R = loadfile(root .. "bench/runner.lua")()
 
@@ -76,7 +77,7 @@ return function(T)
     R.step_for_test()
     t = t + 0.2
     R.step_for_test()
-    check(R.state.phase == "ready" and R.state.i == 2, "playing phase completes with chips=0 on GAME")
+    check(R.state == nil, "one-job bench finishes after playing phase with chips=0 on GAME")
 
     R = loadfile(root .. "bench/runner.lua")()
     check(#R.parse_skip_list("scaled_loopy,capped_nested_chain") == 2, "parse_skip_list splits names")

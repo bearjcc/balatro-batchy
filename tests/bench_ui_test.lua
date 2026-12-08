@@ -29,7 +29,11 @@ return function(T)
         STAGES = { RUN = "run" }, STAGE = "main_menu",
         STATES = { SELECTING_HAND = 1, HAND_PLAYED = 2 }, STATE = 1,
         FUNCS = {},
-        GAME = { blind = { chips = 0 }, current_round = {}, chips = 0, pseudorandom = {} },
+        GAME = {
+            blind = { chips = 0 }, current_round = {}, chips = 0,
+            pseudorandom = { seed = "TEST" },
+            hands = { Pair = { level = 1, mult = 2, chips = 10 } },
+        },
         P_CENTERS = setmetatable({}, { __index = function(_, k) return G_CENTERS_SEED and G_CENTERS_SEED[k] end }),
         P_SEALS = { Red = {}, Blue = {}, Gold = {}, Purple = {} },
         P_CARDS = setmetatable({}, { __index = function() return {} end }),
