@@ -8,6 +8,21 @@
 -- setting.
 local M = {}
 
+local true_orig
+local suppress_depth = 0
+local pending_uht
+
+function M.force_restore_ui()
+    if true_orig then
+        _G.card_eval_status_text = true_orig.ces
+        _G.update_hand_text = true_orig.uht
+        if pending_uht and true_orig.uht then true_orig.uht({ delay = 0 }, pending_uht) end
+    end
+    true_orig = nil
+    suppress_depth = 0
+    pending_uht = nil
+end
+
 function M.folding_enabled(cfg)
     if not cfg or not cfg.enable_batching then return false end
     return cfg.presentation ~= "full"
@@ -21,33 +36,35 @@ end
 -- Swap the per-trigger UI entry points for no-ops until the returned function is called.
 -- Score-only update_hand_text calls are merged and replayed once on restore.
 function M.suppress_begin()
-    local orig_ces, orig_uht = _G.card_eval_status_text, _G.update_hand_text
-    local pending
-    local active = true
-
-    local function quiet_ces() end
-    local function merged_uht(conf, vals)
-        if type(vals) ~= "table" then return end
-        for k in pairs(vals) do
-            if k ~= "chips" and k ~= "mult" then
-                if orig_uht then return orig_uht(conf, vals) end
-                return
+    if suppress_depth == 0 then
+        true_orig = { ces = _G.card_eval_status_text, uht = _G.update_hand_text }
+        local function quiet_ces() end
+        local function merged_uht(conf, vals)
+            if type(vals) ~= "table" then return end
+            for k in pairs(vals) do
+                if k ~= "chips" and k ~= "mult" then
+                    if true_orig and true_orig.uht then return true_orig.uht(conf, vals) end
+                    return
+                end
             end
+            pending_uht = pending_uht or {}
+            for k, v in pairs(vals) do if v then pending_uht[k] = v end end
         end
-        pending = pending or {}
-        for k, v in pairs(vals) do
-            if v then pending[k] = v end
-        end
+        _G.card_eval_status_text = quiet_ces
+        _G.update_hand_text = merged_uht
     end
-    _G.card_eval_status_text = quiet_ces
-    _G.update_hand_text = merged_uht
+    suppress_depth = suppress_depth + 1
 
     return function()
-        if not active then return end
-        active = false
-        _G.card_eval_status_text = orig_ces
-        _G.update_hand_text = orig_uht
-        if pending and orig_uht then orig_uht({ delay = 0 }, pending) end
+        if suppress_depth <= 0 then return end
+        suppress_depth = suppress_depth - 1
+        if suppress_depth == 0 and true_orig then
+            _G.card_eval_status_text = true_orig.ces
+            _G.update_hand_text = true_orig.uht
+            if pending_uht and true_orig.uht then true_orig.uht({ delay = 0 }, pending_uht) end
+            true_orig = nil
+            pending_uht = nil
+        end
     end
 end
 

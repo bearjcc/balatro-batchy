@@ -487,6 +487,33 @@ function M.parse_skip_list(s)
     return out
 end
 
+function M.parse_run_console_args(args)
+    local extra = {}
+    for i = 2, #(args or {}) do
+        local a = args[i]
+        if type(a) ~= "string" then goto continue end
+        if a == "trace" then extra.trace = true end
+        if a == "on" or a == "batch=on" or (a == "batch" and args[i + 1] == "on") then extra.batch = true end
+        if a == "off" or a == "batch=off" or (a == "batch" and args[i + 1] == "off") then extra.batch = false end
+        ::continue::
+    end
+    return extra
+end
+
+function M.parse_only_list(s)
+    return M.parse_skip_list(s)
+end
+
+function M.resolve_scenario_names(names, opts)
+    opts = opts or {}
+    if opts.only and #opts.only > 0 then return opts.only end
+    local out = {}
+    local skip_set = {}
+    for _, n in ipairs(opts.skip or {}) do skip_set[n] = true end
+    for _, n in ipairs(names) do if not skip_set[n] then out[#out + 1] = n end end
+    return out
+end
+
 function M.parse_suite_console_args(args)
     local extra = {}
     for i = 2, #(args or {}) do
@@ -497,6 +524,8 @@ function M.parse_suite_console_args(args)
             if a == "control" then extra.control = true end
             if a == "trace" then extra.trace = true end
             if a == "order=on_first" then extra.order = "on_first" end
+            local only = a:match("^only=(.+)$")
+            if only then extra.only = M.parse_only_list(only) end
         end
     end
     return extra
@@ -504,12 +533,11 @@ end
 
 function M.build_jobs(names, opts)
     opts = opts or {}
-    local skip_set = {}
-    for _, n in ipairs(opts.skip or {}) do skip_set[n] = true end
+    names = M.resolve_scenario_names(names, opts)
     local jobs = {}
     if opts.control then
         for _, n in ipairs(names) do
-            if not skip_set[n] then
+            if Batchy.bench_scenarios[n] then
                 local sc = Batchy.bench_scenarios[n]
                 jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 1 }
                 jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 2 }
@@ -521,7 +549,7 @@ function M.build_jobs(names, opts)
     local batches = opts.batch == nil and default_batches or { opts.batch }
     for _, b in ipairs(batches) do
         for _, n in ipairs(names) do
-            if not skip_set[n] then
+            if Batchy.bench_scenarios[n] then
                 jobs[#jobs + 1] = { name = n, sc = Batchy.bench_scenarios[n], batch = b }
             end
         end
@@ -558,6 +586,9 @@ function M.start(names, opts)
     log_line(string.format("START suite | mode=%s | runs=%d | log=%s", mode, #jobs, M.bench_log_path()))
     if #skipped > 0 then
         log_line("SKIP scenarios | " .. table.concat(skipped, ", "))
+    end
+    if opts.only and #opts.only > 0 then
+        log_line("ONLY scenarios | " .. table.concat(opts.only, ", "))
     end
     Batchy.ui.status = string.format("Bench started (%d runs)...", #jobs)
     -- Vanilla would otherwise animate thousands of triggers; the A/B is about evaluation cost.

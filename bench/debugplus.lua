@@ -9,7 +9,7 @@ local function try_register()
     dp.addCommand({
         name = "batchy_bench",
         shortDesc = "Run a Batchy bench scenario",
-        desc = "Usage: batchy_bench <scenario> [on|off]\nScenarios: batchy_bench list. Stop a run: batchy_bench stop\nSuite: batchy_bench suite [control] [trace] [order=on_first] [skip=name1,name2] [on|off]\ncontrol = two vanilla passes; trace = per-rep score lines in log; order=on_first = batch on before off.\nList: batchy_bench list\nMust be run in a blind with your hand showing. Without on/off each scenario runs batch off then on. Hands play out for real; results land in batchy_bench.log.",
+        desc = "Usage: batchy_bench <scenario> [trace] [on|off|batch=on|batch=off]\nScenarios: batchy_bench list. Stop: batchy_bench stop\nSuite: batchy_bench suite [control] [trace] [order=on_first] [only=a,b] [skip=a,b] [on|off]\nList: batchy_bench list\nMust be in a blind with your hand showing.",
         exec = function(args)
             if args[1] == "list" then return runner.list(), "INFO" end
             if args[1] == "stop" then return runner.stop() end
@@ -25,7 +25,9 @@ local function try_register()
                 return runner.run_suite(extra)
             end
             if not args[1] then return "Usage: batchy_bench list | suite | <scenario> [on|off]", "ERROR" end
-            return runner.run_named(args[1], { batch = batch })
+            local extra = runner.parse_run_console_args(args)
+            if batch ~= nil then extra.batch = batch end
+            return runner.run_named(args[1], extra)
         end,
     })
 

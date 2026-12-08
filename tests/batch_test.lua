@@ -396,6 +396,36 @@ return function(T)
         _G.to_big = saved
     end
 
+    -- S: after a folded hand, bench-style reset must clear stale Scoring_Parameters before the next batched hand
+    do
+        local card = function() return { config = { center = { key = "c_base" } } } end
+        local ctx = { cardarea = "play" }
+        new_world({ n = 5, jokers = { { key = "j_smiley", mult = 5 } } })
+        SMODS.score_card(card(), ctx)
+        hand_chips, mult = 100, 10
+        SMODS.Scoring_Parameters.chips.current = 9e15
+        SMODS.Scoring_Parameters.mult.current = 9e15
+        W.n = 3
+        W.joker_copies = 2
+        W.jokers = {
+            { key = "j_cavendish", mult = 0 }, { key = "j_smiley", mult = 5 }, { key = "j_abstract", mult = 3 },
+        }
+        W.triggers = 0
+        Batchy.config.min_reps_to_batch = 4
+        SMODS.calculate_repetitions = function(c, cctx, reps)
+            for i = 2, 3 do reps[i] = { { message = "Again!", card = c } } end
+        end
+        Batchy.hand_scoring_boundary_reset()
+        hand_chips, mult = 100, 10
+        Batchy._orig_score_card(card(), ctx)
+        local ref = snapshot()
+        hand_chips, mult = 100, 10
+        W.triggers = 0
+        Batchy.hand_scoring_boundary_reset()
+        SMODS.score_card(card(), ctx)
+        same(ref, snapshot(), "S canvas-like after heavy fold + boundary reset")
+    end
+
     -- Q: Amulet-style split evaluate_play (globals intro/after, scoring spread over coroutine slices).
     -- Stats must cover the whole hand, not just the first slice.
     do

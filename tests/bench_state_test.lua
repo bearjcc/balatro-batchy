@@ -35,4 +35,10 @@ return function(T)
     Batchy.bench_scenarios = { a = {}, b = {} }
     local jobs = R.build_jobs({ "a", "b" }, { control = true })
     check(#jobs == 4 and jobs[1].control_pass == 1 and jobs[2].control_pass == 2, "control mode two vanilla passes each")
+
+    Batchy.bench_scenarios = {
+        heavy_cryptid_retrigger = {}, pathological_canvas_chain = {}, light_pair_jolly = {},
+    }
+    local only_jobs = R.build_jobs({ "light_pair_jolly" }, { only = { "heavy_cryptid_retrigger", "pathological_canvas_chain" } })
+    check(#only_jobs == 4, "only= runs two named scenarios with both batch modes")
 end

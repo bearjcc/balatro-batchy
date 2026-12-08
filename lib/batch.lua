@@ -59,7 +59,32 @@ function Batchy.hand_summary(st, cfg, seconds)
         seconds or 0, reject_summary(st.rejects))
 end
 
+function Batchy.sync_scoring_parameters()
+    local params = SMODS and SMODS.Scoring_Parameters
+    if not params then return end
+    if params.chips and hand_chips ~= nil then params.chips.current = hand_chips end
+    if params.mult and mult ~= nil then params.mult.current = mult end
+end
+
+function Batchy.hand_scoring_boundary_reset()
+    presentation.force_restore_ui()
+    Batchy._fold_context = nil
+    Batchy.sync_scoring_parameters()
+end
+
+local function trace_rep(rep, card, ops)
+    if not Batchy._bench_trace then return end
+    Batchy._trace_lines = Batchy._trace_lines or {}
+    local key = card and card.config and card.config.center and card.config.center.key or "?"
+    Batchy._trace_lines[#Batchy._trace_lines + 1] = string.format(
+        "rep=%s card=%s chips=%s mult=%s ops=%s batch=%s",
+        tostring(rep), tostring(key), tostring(hand_chips), tostring(mult),
+        ops and "foldable" or "-", tostring(Batchy.config and Batchy.config.enable_batching))
+end
+Batchy.trace_rep = trace_rep
+
 local function begin_hand()
+    Batchy.hand_scoring_boundary_reset()
     Batchy.stats = new_stats()
     Batchy._hand_t0 = now()
 end
@@ -67,6 +92,7 @@ end
 local function end_hand()
     local st = Batchy.stats
     if not st then return end
+    Batchy.hand_scoring_boundary_reset()
     local dt = now() - (Batchy._hand_t0 or now())
     Batchy.stats = nil
     Batchy.hand_seq = (Batchy.hand_seq or 0) + 1
@@ -151,6 +177,7 @@ function Batchy.batch_install(lib)
             if not presentation.folding_enabled(Batchy.config)
                 or not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
                 if Batchy.stats then Batchy.stats.scored = Batchy.stats.scored + 1 end
+                trace_rep(1, card, nil)
                 return Batchy._orig_score_card(card, context)
             end
             return Batchy.score_card_batched(card, context)
@@ -275,20 +302,12 @@ function Batchy.score_card_batched(card, context)
                 end
             end
 
-            local function trace_before_trigger()
-                if not Batchy._bench_trace then return end
-                Batchy._trace_lines = Batchy._trace_lines or {}
-                local key = card and card.config and card.config.center and card.config.center.key or "?"
-                Batchy._trace_lines[#Batchy._trace_lines + 1] = string.format(
-                    "rep=%d card=%s chips=%s mult=%s ops=%s", j, tostring(key),
-                    tostring(hand_chips), tostring(mult), ops and "foldable" or "-")
-            end
-
             if folded then
+                trace_rep(j, card, ops)
                 context[ind_k] = nil
                 j = #reps + 1
             else
-                trace_before_trigger()
+                trace_rep(j, card, ops)
                 local flags = SMODS.trigger_effects(effects, card)
                 context[ind_k] = nil
                 if reps[j] == 1 and flags.calculated then

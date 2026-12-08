@@ -61,7 +61,7 @@ Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. 
 
 Caps (Cryptid 0.5.17d source): Loopy `immutable.limit` 40, M Stack `max_retriggers` 40, Iterum `max_repetitions` 40, Chad `max_retriggers` 25. Joker-retriggering jokers (Chad, Loopy) multiply a retriggered joker's repetitions, so counts compound: 40 x (1 + 25 + 40).
 
-Each scenario restores a bench-start snapshot of `G.GAME.hands` and `G.GAME.pseudorandom`, then re-initialises per-stream hashes from the scenario seed. `batchy_bench suite control` runs two vanilla passes and flags `NONDETERMINISTIC` if they differ. `order=on_first` runs batch on before off; `trace` appends `TRACE` lines per scored-card repetition. Single scenario: `batchy_bench pathological_canvas_chain off` / `on`.
+Each scenario restores a bench-start snapshot of `G.GAME.hands` and `G.GAME.pseudorandom`, then re-initialises per-stream hashes from the scenario seed. `batchy_bench suite control` runs two vanilla passes and flags `NONDETERMINISTIC` if they differ. `order=on_first` runs batch on before off; `trace` appends `TRACE` lines per scored-card repetition. `only=heavy_cryptid_retrigger,pathological_canvas_chain` runs a subset. Single scenario: `batchy_bench pathological_canvas_chain trace batch=on`.
 
 ## DebugPlus: build on or replace?
 

@@ -63,6 +63,7 @@ function M.clear_run_areas()
     clear_area_cards(G.consumeables)
     if _G.hand_chips ~= nil then hand_chips = 0 end
     if _G.mult ~= nil then mult = 0 end
+    if _G.Batchy and Batchy.hand_scoring_boundary_reset then Batchy.hand_scoring_boundary_reset() end
 end
 
 return M

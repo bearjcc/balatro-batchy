@@ -81,7 +81,7 @@ return function(T)
 
     R = loadfile(root .. "bench/runner.lua")()
     check(#R.parse_skip_list("scaled_loopy,capped_nested_chain") == 2, "parse_skip_list splits names")
-    Batchy.bench_scenarios = Batchy.bench_scenarios or { a = {}, b = {}, c = {} }
+    Batchy.bench_scenarios = { a = {}, b = {}, c = {} }
     local jobs = (function()
         local j = R.build_jobs({ "a", "b", "c" }, { skip = { "b" } })
         return j
