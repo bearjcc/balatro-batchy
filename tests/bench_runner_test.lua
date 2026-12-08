@@ -50,4 +50,31 @@ return function(T)
     t = t + 0.2
     settled, aborted = R.wait_settled(state, 60)
     check(settled and not aborted, "settled after debounce")
+
+    -- Regression: hand evaluated and SELECTING_HAND with no blocking events, but G.GAME.chips
+    -- still zero (Amulet timing); bench must still log using last_hand.round_chips.
+    Batchy.last_hand = {
+        seq = 2, seconds = 0.05, triggers = 3, multi = 0, folded = 0, folded_reps = 0, suppressed = 0,
+        round_chips = 940,
+    }
+    Batchy.hand_seq = 2
+    Batchy.stats = nil
+    G.STATE = 1
+    G.STATES = { SELECTING_HAND = 1 }
+    G.GAME = { chips = 0 }
+    G.E_MANAGER.queues.base = { { blocking = false, blockable = false } }
+    t = 3000
+    _G.love.timer.getTime = function() return t end
+    R = loadfile(root .. "bench/runner.lua")()
+    R.state = {
+        phase = "playing", seq0 = 1, chips0 = 0, phase_t = t, settle_since = nil, t_score = nil, t0 = t,
+        jobs = { { name = "light", sc = { seed = "x" }, batch = false } }, i = 1,
+        restore_batch = false, results = {}, mismatches = 0,
+    }
+    check(R.hand_scored(R.state), "hand_scored with last_hand.seq > seq0")
+    check(R.chips_gt_zero(R.read_hand_score(R.state)), "read_hand_score uses round_chips snapshot")
+    R.step_for_test()
+    t = t + 0.2
+    R.step_for_test()
+    check(R.state.phase == "ready" and R.state.i == 2, "playing phase completes with chips=0 on GAME")
 end

@@ -67,6 +67,7 @@ local function end_hand()
     Batchy.hand_seq = (Batchy.hand_seq or 0) + 1
     st.seconds = dt
     st.seq = Batchy.hand_seq
+    if G and G.GAME then st.round_chips = G.GAME.chips end
     st.summary = Batchy.hand_summary(st, Batchy.config, dt)
     Batchy.last_hand = st
     if Batchy.config.log_hands ~= false then log(st.summary) end

@@ -126,16 +126,61 @@ M.event_blocks_progress = event_blocks_progress
 M.base_queue_stats = base_queue_stats
 M.scoring_settled = scoring_settled
 
-local function chips_positive()
-    local c = G.GAME.chips
+local function chips_gt_zero(c)
+    if c == nil then return false end
     local ok, r = pcall(function()
         if type(c) == "number" then return c > 0 end
-        if type(to_big) == "function" then return to_big(0) < c end
+        if type(to_big) == "function" then return to_big(0) < Num.to(c) end
         return (tonumber(tostring(c)) or 0) > 0
     end)
     if ok then return r end
-    return tostring(c) ~= "0"
+    local s = tostring(c)
+    return s ~= "0" and s ~= "" and not s:find("^0+$")
 end
+
+local function chips_positive()
+    return G and G.GAME and chips_gt_zero(G.GAME.chips)
+end
+
+-- The hand finished evaluating (Batchy hooks run for batch on and off).
+local function hand_scored(s)
+    local lh = Batchy.last_hand
+    if lh and lh.seq and lh.seq > s.seq0 then return true end
+    local seq = Batchy.hand_seq or 0
+    if seq > s.seq0 and G and G.STATES and G.STATE == G.STATES.SELECTING_HAND and not Batchy.stats then
+        return true
+    end
+    return false
+end
+
+-- Prefer live round chips; fall back to the snapshot taken when evaluate_play ended.
+local function read_hand_score(s)
+    local cur = G and G.GAME and G.GAME.chips
+    if chips_gt_zero(cur) then return cur end
+    local lh = Batchy.last_hand
+    if lh and lh.round_chips and chips_gt_zero(lh.round_chips) then return lh.round_chips end
+    if s.chips0 ~= nil and cur ~= nil then
+        local ok, delta = pcall(function() return Num.sub(cur, s.chips0) end)
+        if ok and chips_gt_zero(delta) then return cur end
+    end
+    return cur
+end
+
+local function play_diag(s)
+    local lh = Batchy.last_hand
+    local hl = (G.hand and G.hand.highlighted) and #G.hand.highlighted or -1
+    local hc = (G.hand and G.hand.cards) and #G.hand.cards or -1
+    return string.format(
+        "scored=%s seq0=%s last_seq=%s hand_seq=%s chips=%s chips_pos=%s t_score=%s highlighted=%d hand_cards=%d state=%s",
+        tostring(hand_scored(s)), tostring(s.seq0), tostring(lh and lh.seq), tostring(Batchy.hand_seq),
+        tostring(G and G.GAME and G.GAME.chips), tostring(chips_positive()), tostring(s.t_score), hl, hc,
+        tostring(G and G.STATE))
+end
+
+M.hand_scored = hand_scored
+M.read_hand_score = read_hand_score
+M.play_diag = play_diag
+M.chips_gt_zero = chips_gt_zero
 
 local function clear_run_areas()
     if G.hand then G.hand.highlighted = {} end
@@ -258,12 +303,13 @@ local function finish(state, msg)
     M.notify(msg)
 end
 
-local function timeout_abort(state, where)
+local function timeout_abort(state, where, extra)
     local total, blocking = base_queue_stats()
     local st = G and G.STATE
     log_line(string.format(
-        "TIMEOUT %s | state=%s | base_events=%d | blocking_base=%d | waited_s=%.1f",
-        where, tostring(st), total, blocking, now() - state.phase_t))
+        "TIMEOUT %s | state=%s | base_events=%d | blocking_base=%d | waited_s=%.1f%s",
+        where, tostring(st), total, blocking, now() - state.phase_t,
+        extra and (" | " .. extra) or ""))
     finish(state, string.format("Bench aborted: %s timed out after %ds.", where, math.floor(now() - state.phase_t)))
     return true
 end
@@ -330,6 +376,7 @@ local function step()
         local ok, err = M.apply_scenario(job.sc)
         if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
         s.seq0 = Batchy.hand_seq or 0
+        s.chips0 = G.GAME and G.GAME.chips
         s.t_score = nil
         s.t0 = now()
         s.phase, s.phase_t, s.settle_since = "playing", now(), nil
@@ -341,34 +388,30 @@ local function step()
         return false
     elseif s.phase == "playing" then
         local last = Batchy.last_hand
-        local scored = last and last.seq > s.seq0
-        if scored and not s.t_score and chips_positive() and scoring_settled() then
-            s.t_score = now() - s.t0
-        end
-        local settled = scored
-            and G.STATE == G.STATES.SELECTING_HAND
-            and chips_positive()
-            and scoring_settled()
-            and s.t_score
+        local scored = hand_scored(s)
+        local hand_done = scored and G.STATE == G.STATES.SELECTING_HAND
+        if hand_done and scoring_settled() and not s.t_score then s.t_score = now() - s.t0 end
+        local settled = hand_done and scoring_settled()
         if settled then
             s.settle_since = s.settle_since or now()
             if now() - s.settle_since < SETTLE_DEBOUNCE_S then return false end
             local job = s.jobs[s.i]
-            local score = G.GAME.chips
+            local score = read_hand_score(s)
             local verdict = check_pair(s, job, score)
             local line = string.format(
                 "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | to_score_s=%s | total_s=%.2f | triggers=%d multi=%d folded=%d folded_triggers=%d ui_suppressed=%d | score=%s log10=%s | check=%s",
                 os.date("%Y-%m-%dT%H:%M:%S"), job.name, job.sc.seed or "?", tostring(job.batch),
                 tostring(Batchy.config.presentation), tostring(Batchy.config.min_reps_to_batch),
-                last.seconds, s.t_score and string.format("%.2f", s.t_score) or "?", now() - s.t0,
-                last.triggers or 0, last.multi or 0, last.folded, last.folded_reps, last.suppressed,
+                (last and last.seconds) or 0, s.t_score and string.format("%.2f", s.t_score) or "?", now() - s.t0,
+                (last and last.triggers) or 0, (last and last.multi) or 0,
+                (last and last.folded) or 0, (last and last.folded_reps) or 0, (last and last.suppressed) or 0,
                 fmt_chips(score), tostring(score_log10(score) and string.format("%.4f", score_log10(score)) or "?"), verdict)
             log_line(line)
             s.results[#s.results + 1] = { job = job, last = last, total = now() - s.t0 }
             s.i = s.i + 1
             s.phase, s.phase_t, s.settle_since = "ready", now(), nil
         elseif now() - s.phase_t > WAIT_PLAY_S then
-            return timeout_abort(s, "hand_play")
+            return timeout_abort(s, "hand_play", play_diag(s))
         else
             s.settle_since = nil
         end
@@ -387,6 +430,7 @@ local function step_safe()
     end
     return ret
 end
+M.step_for_test = step_safe
 
 -- names: list of scenario names (suite repeats each with batching off, then on)
 function M.start(names, opts)
