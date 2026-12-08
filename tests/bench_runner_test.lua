@@ -77,4 +77,16 @@ return function(T)
     t = t + 0.2
     R.step_for_test()
     check(R.state.phase == "ready" and R.state.i == 2, "playing phase completes with chips=0 on GAME")
+
+    R = loadfile(root .. "bench/runner.lua")()
+    check(#R.parse_skip_list("scaled_loopy,capped_nested_chain") == 2, "parse_skip_list splits names")
+    Batchy.bench_scenarios = Batchy.bench_scenarios or { a = {}, b = {}, c = {} }
+    local jobs = (function()
+        local j = R.build_jobs({ "a", "b", "c" }, { skip = { "b" } })
+        return j
+    end)()
+    check(#jobs == 4, "build_jobs skips one scenario x2 batch modes (got " .. #jobs .. ")")
+    local saw_b = false
+    for _, j in ipairs(jobs) do if j.name == "b" then saw_b = true end end
+    check(not saw_b and jobs[1].name == "a" and jobs[2].name == "c", "skipped b")
 end

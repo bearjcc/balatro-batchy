@@ -13,6 +13,11 @@ local function log(msg)
     end
 end
 
+local function hook_err(where, err)
+    local msg = "Batchy hook " .. where .. ": " .. tostring(err)
+    if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else log(msg) end
+end
+
 local function new_stats()
     return { scored = 0, multi = 0, triggers = 0, candidates = 0, folded = 0, folded_reps = 0, suppressed = 0, rejects = {} }
 end
@@ -85,12 +90,14 @@ function Batchy.hook_evaluate_play()
         Batchy._eval_hooked = "split"
         local intro, after = _G.evaluate_play_intro, _G.evaluate_play_after
         _G.evaluate_play_intro = function(...)
-            begin_hand()
+            local ok, err = pcall(begin_hand)
+            if not ok then hook_err("evaluate_play_intro", err) end
             return intro(...)
         end
         _G.evaluate_play_after = function(...)
             local r1, r2, r3 = after(...)
-            end_hand()
+            local ok, err = pcall(end_hand)
+            if not ok then hook_err("evaluate_play_after", err) end
             return r1, r2, r3
         end
         return true
@@ -99,9 +106,11 @@ function Batchy.hook_evaluate_play()
     Batchy._eval_hooked = "whole"
     local orig = G.FUNCS.evaluate_play
     G.FUNCS.evaluate_play = function(...)
-        begin_hand()
+        local ok, err = pcall(begin_hand)
+        if not ok then hook_err("evaluate_play.begin", err) end
         local ret = orig(...)
-        end_hand()
+        ok, err = pcall(end_hand)
+        if not ok then hook_err("evaluate_play.end", err) end
         return ret
     end
     return true
@@ -123,24 +132,32 @@ function Batchy.batch_install(lib)
     if type(Batchy._orig_calc_reps) == "function" then
         SMODS.calculate_repetitions = function(card, context, reps, ...)
             local r1, r2 = Batchy._orig_calc_reps(card, context, reps, ...)
-            local st = Batchy.stats
-            if st and not Batchy._fold_context and type(reps) == "table" then
-                local n = Batchy.trigger_count(reps)
-                st.triggers = st.triggers + n
-                if n > 1 then st.multi = st.multi + 1 end
-            end
+            local ok, err = pcall(function()
+                local st = Batchy.stats
+                if st and not Batchy._fold_context and type(reps) == "table" then
+                    local n = Batchy.trigger_count(reps)
+                    st.triggers = st.triggers + n
+                    if n > 1 then st.multi = st.multi + 1 end
+                end
+            end)
+            if not ok then hook_err("calculate_repetitions", err) end
             return r1, r2
         end
     end
 
     SMODS.score_card = function(card, context)
-        Batchy.hook_evaluate_play() -- lazy: G.FUNCS may not have existed at mod load
-        if not presentation.folding_enabled(Batchy.config)
-            or not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
-            if Batchy.stats then Batchy.stats.scored = Batchy.stats.scored + 1 end
-            return Batchy._orig_score_card(card, context)
-        end
-        return Batchy.score_card_batched(card, context)
+        local ok, r1, r2, r3, r4 = pcall(function()
+            Batchy.hook_evaluate_play() -- lazy: G.FUNCS may not have existed at mod load
+            if not presentation.folding_enabled(Batchy.config)
+                or not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
+                if Batchy.stats then Batchy.stats.scored = Batchy.stats.scored + 1 end
+                return Batchy._orig_score_card(card, context)
+            end
+            return Batchy.score_card_batched(card, context)
+        end)
+        if ok then return r1, r2, r3, r4 end
+        hook_err("score_card", r1)
+        return Batchy._orig_score_card(card, context)
     end
 end
 
@@ -288,7 +305,10 @@ function Batchy.score_card_batched(card, context)
     if restore then restore() end
     Batchy._fold_context = nil
     card.repetition_trigger = nil
-    if not ok then error(err, 0) end
+    if not ok then
+        hook_err("score_card_batched", err)
+        return Batchy._orig_score_card(card, context)
+    end
 end
 
 return {}

@@ -291,9 +291,6 @@ local function finish(state, msg)
     if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
         Talisman.config_file.disable_anims = state.restore_anims
     end
-    if state.restore_frametime ~= nil and _G.Talisman and Talisman.coroutine then
-        Talisman.coroutine.frametime = state.restore_frametime
-    end
     if state.mismatches and state.mismatches > 0 then
         msg = string.format("%s  !! %d MISMATCH (batched score differs from vanilla) !!", msg, state.mismatches)
     end
@@ -432,6 +429,44 @@ local function step_safe()
 end
 M.step_for_test = step_safe
 
+function M.parse_skip_list(s)
+    local out = {}
+    if not s or s == "" then return out end
+    for part in tostring(s):gmatch("[^,]+") do
+        part = part:match("^%s*(.-)%s*$")
+        if part ~= "" then out[#out + 1] = part end
+    end
+    return out
+end
+
+function M.parse_suite_console_args(args)
+    local extra = {}
+    for i = 2, #(args or {}) do
+        local a = args[i]
+        if type(a) == "string" then
+            local sk = a:match("^skip=(.+)$")
+            if sk then extra.skip = M.parse_skip_list(sk) end
+        end
+    end
+    return extra
+end
+
+function M.build_jobs(names, opts)
+    opts = opts or {}
+    local skip_set = {}
+    for _, n in ipairs(opts.skip or {}) do skip_set[n] = true end
+    local jobs = {}
+    local batches = opts.batch == nil and { false, true } or { opts.batch }
+    for _, b in ipairs(batches) do
+        for _, n in ipairs(names) do
+            if not skip_set[n] then
+                jobs[#jobs + 1] = { name = n, sc = Batchy.bench_scenarios[n], batch = b }
+            end
+        end
+    end
+    return jobs, opts.skip or {}
+end
+
 -- names: list of scenario names (suite repeats each with batching off, then on)
 function M.start(names, opts)
     opts = opts or {}
@@ -448,30 +483,25 @@ function M.start(names, opts)
     if #problems > 0 then
         return false, "Bench scenario has unknown keys (nothing was changed): " .. table.concat(problems, "; ")
     end
-    local jobs = {}
-    local batches = opts.batch == nil and { false, true } or { opts.batch }
-    for _, b in ipairs(batches) do
-        for _, n in ipairs(names) do
-            jobs[#jobs + 1] = { name = n, sc = Batchy.bench_scenarios[n], batch = b }
-        end
-    end
+    local jobs, skipped = M.build_jobs(names, opts)
+    if #jobs == 0 then return false, "Bench: no runs left (all scenarios skipped?)." end
     M.state = {
         jobs = jobs, i = 1, phase = "ready", phase_t = now(), settle_since = nil,
         results = {}, mismatches = 0,
         restore_batch = Batchy.config.enable_batching,
     }
     log_line(string.format("START suite | runs=%d | log=%s", #jobs, M.bench_log_path()))
+    if #skipped > 0 then
+        log_line("SKIP scenarios | " .. table.concat(skipped, ", "))
+    end
     Batchy.ui.status = string.format("Bench started (%d runs)...", #jobs)
     -- Vanilla would otherwise animate thousands of triggers; the A/B is about evaluation cost.
     if _G.Talisman and Talisman.config_file then
         M.state.restore_anims = Talisman.config_file.disable_anims
         Talisman.config_file.disable_anims = true
     end
-    -- Amulet slices a hand into ~0.03 s coroutine frames; one slice per hand keeps timings clean.
-    if _G.Talisman and Talisman.coroutine and Talisman.coroutine.frametime then
-        M.state.restore_frametime = Talisman.coroutine.frametime
-        Talisman.coroutine.frametime = math.huge
-    end
+    -- Keep Amulet's coroutine frametime: forcing math.huge runs huge hands in one slice and can
+    -- crash LÖVE/LuaJIT (KERNELBASE 0xe24c4a04). evaluate_play_intro/after still span the whole hand.
     G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step_safe }), "other")
     return true, string.format("Bench started: %d runs. Log: %s", #jobs, M.bench_log_path())
 end
@@ -495,7 +525,8 @@ function M.run_named(name, opts)
 end
 
 function M.run_suite(opts)
-    local ok, msg = M.start(M.suite_names, opts or {})
+    opts = opts or {}
+    local ok, msg = M.start(M.suite_names, opts)
     if not ok then return msg, "ERROR" end
     return msg, "INFO"
 end
