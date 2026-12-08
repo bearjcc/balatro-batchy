@@ -13,6 +13,8 @@ return function(T)
         current_round = { hands_left = 3, discards_left = 2 },
     } }
     local snap = st.capture()
+    local hands_ref = G.GAME.hands
+    local round_ref = G.GAME.current_round
     G.GAME.hands["Five of a Kind"].level = 3
     G.GAME.pseudorandom.shop = 0.01
     G.GAME.dollars = 88
@@ -22,6 +24,35 @@ return function(T)
     check(G.GAME.pseudorandom.shop == 0.77, "restore pseudorandom stream")
     check(G.GAME.dollars == 4, "restore dollars (golden ticket leak guard)")
     check(G.GAME.current_round.hands_left == 3, "restore current_round")
+    check(G.GAME.hands == hands_ref, "restore keeps hands table identity")
+    check(G.GAME.current_round == round_ref, "restore keeps current_round table identity")
+
+    local Back = {}
+    Back.__index = Back
+    function Back:calculate() return "black" end
+    local back = setmetatable({ key = "b_black", name = "Black Deck" }, Back)
+    _G.G = { GAME = {
+        hands = {},
+        dollars = 5,
+        selected_back = back,
+        selected_back_key = "b_black",
+    } }
+    local game_ref = G.GAME
+    snap = st.capture()
+    check(snap.game.selected_back == nil, "capture skips selected_back instance")
+    G.GAME.dollars = 200
+    st.restore(snap)
+    check(G.GAME == game_ref, "restore never replaces G.GAME table")
+    check(G.GAME.selected_back == back, "restore does not replace selected_back instance")
+    check(G.GAME.selected_back:calculate() == "black", "selected_back methods intact after restore")
+    check(G.GAME.dollars == 5, "restore dollars with live objects present")
+
+    _G.G = { GAME = {
+        hands = { ["Five of a Kind"] = { level = 1, mult = 8, chips = 120 } },
+        pseudorandom = { seed = "OLDBENCH", hashed_seed = 0.5, shop = 0.77 },
+        dollars = 4,
+        current_round = { hands_left = 3, discards_left = 2 },
+    } }
 
     st.apply_seed("BATCHY4PATH")
     check(G.GAME.pseudorandom.seed == "BATCHY4PATH", "apply_seed sets seed")
