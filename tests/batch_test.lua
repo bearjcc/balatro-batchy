@@ -426,12 +426,13 @@ return function(T)
         same(ref, snapshot(), "S canvas-like after heavy fold + boundary reset")
     end
 
-    -- R2: fold peek must not call calculate_repetitions twice when the hand does not fold.
+    -- R2: unfoldable fold-candidate must recalc reps after trigger (peek is before trigger).
     do
         local calc_calls = 0
-        local function card() return { config = { center = { key = "c_base" } } } end
-        local ctx = { cardarea = "play" }
-        new_world({ n = 1, jokers = {} })
+        local armed = false
+        local function card() return { config = { center = { key = "m_steel" } } } end
+        local ctx = { cardarea = "hand" }
+        new_world({ n = 25, jokers = {} })
         _G.eval_card = function(c, cctx)
             if cctx.main_scoring then
                 return { enhancement = { x_mult = 1.5, scored_card = c } }
@@ -441,12 +442,77 @@ return function(T)
         SMODS.calculate_card_areas = function() end
         SMODS.calculate_repetitions = function(c, cctx, reps)
             calc_calls = calc_calls + 1
+            if armed and cctx.repetition then
+                for i = 2, 25 do reps[i] = { { message = "Again!", card = c } } end
+            end
+        end
+        local orig_trig = SMODS.trigger_effects
+        SMODS.trigger_effects = function(effects, c)
+            armed = true
+            return orig_trig(effects, c)
         end
         Batchy.config.enable_batching = true
         Batchy.config.min_reps_to_batch = 2
         calc_calls = 0
+        W.triggers = 0
         SMODS.score_card(card(), ctx)
-        check(calc_calls == 1, "batched peek reuses reps (calculate_repetitions called once, got " .. calc_calls .. ")")
+        check(calc_calls == 2, "unfoldable: peek then post-trigger fill_reps (got " .. calc_calls .. " calc_reps calls)")
+        check(W.triggers >= 25, "unfoldable: repetitions run after trigger (got triggers=" .. W.triggers .. ")")
+    end
+
+    -- R3: Clockwork-like (ordered joker blocks fold) + Chad-scale held steel reps == vanilla.
+    do
+        local armed = false
+        local function steel_card()
+            return { config = { center = { key = "m_steel" } }, enhancement = "m_steel" }
+        end
+        local held_ctx = { cardarea = "hand" }
+        new_world({
+            n = 25,
+            jokers = { { key = "j_cry_clockwork", mult = 0 } },
+            reps_fn = function(card, ctx, reps)
+                if armed and ctx.repetition then
+                    for i = 2, 25 do reps[i] = { { message = "Again!", card = card } } end
+                end
+            end,
+        })
+        _G.eval_card = function(c, ctx)
+            if ctx.main_scoring and ctx.cardarea == "hand" then
+                return { enhancement = { x_mult = 1.5, scored_card = c } }
+            end
+            return {}
+        end
+        local orig_areas = SMODS.calculate_card_areas
+        SMODS.calculate_card_areas = function(kind, ctx, effects)
+            if kind == "jokers" then
+                effects[#effects + 1] = {
+                    jokers = { x_mult = 2, card = { config = { center = { key = "j_cry_clockwork" } } } },
+                }
+                return
+            end
+            return orig_areas(kind, ctx, effects)
+        end
+        local orig_trig = SMODS.trigger_effects
+        SMODS.trigger_effects = function(effects, c)
+            armed = true
+            return orig_trig(effects, c)
+        end
+        Batchy.config.min_reps_to_batch = 2
+        Batchy.config.enable_batching = false
+        local c = steel_card()
+        W.triggers = 0
+        Batchy._orig_score_card(c, held_ctx)
+        local v = snapshot()
+        local t_v = W.triggers
+        W.triggers = 0
+        armed = false
+        hand_chips, mult = 100, 10
+        Batchy.config.enable_batching = true
+        Batchy.hand_scoring_boundary_reset()
+        SMODS.score_card(c, held_ctx)
+        same(v, snapshot(), "R3 clockwork+steel batched == vanilla chips/mult")
+        check(W.triggers == t_v, "R3 clockwork+steel batched trigger count (got " .. W.triggers .. " want " .. t_v .. ")")
+        check(t_v >= 25, "R3 vanilla had nested reps (got " .. t_v .. ")")
     end
 
     -- R: held-in-hand steel + Mime retriggers fold like played-card blocks.

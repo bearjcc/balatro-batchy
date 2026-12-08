@@ -377,16 +377,9 @@ function Batchy.score_card_batched(card, context)
                 local flags = SMODS.trigger_effects(effects, card)
                 context[ind_k] = nil
                 if reps[j] == 1 and flags.calculated then
-                    if rep_peek then
-                        for i = 2, #rep_peek do reps[#reps + 1] = rep_peek[i] end
-                        if st then
-                            local n = Batchy.trigger_count(rep_peek)
-                            st.triggers = st.triggers + n
-                            if n > 1 then st.multi = st.multi + 1 end
-                        end
-                    else
-                        fill_reps(reps, effects, true)
-                    end
+                    -- rep_peek is only for fold sizing (before trigger). Unfoldable blocks must
+                    -- recalculate repetitions after trigger_effects (Clockwork held-steel, Chad).
+                    fill_reps(reps, effects, true)
                     if Batchy.trigger_count(reps) >= min_r then
                         if st then
                             local why = reject or "no scoring ops"

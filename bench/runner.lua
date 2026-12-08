@@ -880,10 +880,8 @@ local function step()
             if now() - s.settle_since < SETTLE_DEBOUNCE_S then return false end
             local job = s.jobs[s.i]
             local met = read_shop_metrics()
+            M.log_fingerprint("FINGERPRINT end scenario=" .. job.name .. " batch=" .. tostring(job.batch))
             s.end_state_hash = M.current_state_hash()
-            if s.end_state_hash then
-                M.log_fingerprint("FINGERPRINT end scenario=" .. job.name .. " batch=" .. tostring(job.batch))
-            end
             local verdict = check_pair_shop(s, job, met)
             local line = string.format(
                 "%s | SHOP_EXIT | scenario=%s | seed=%s | batch=%s | perkeo_triggers=%d | perkeo_retrigger_checks=%d | consumables_n=%d | total_s=%.2f | check=%s",
@@ -984,10 +982,8 @@ local function step()
             if now() - s.settle_since < SETTLE_DEBOUNCE_S then return false end
             local job = s.jobs[s.i]
             local score = read_hand_score(s)
+            M.log_fingerprint("FINGERPRINT end scenario=" .. job.name .. " batch=" .. tostring(job.batch))
             s.end_state_hash = M.current_state_hash()
-            if s.end_state_hash then
-                M.log_fingerprint("FINGERPRINT end scenario=" .. job.name .. " batch=" .. tostring(job.batch))
-            end
             local verdict = check_pair(s, job, score)
             local line = string.format(
                 "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | to_score_s=%s | total_s=%.2f | triggers=%d multi=%d folded=%d folded_triggers=%d ui_suppressed=%d | score=%s log10=%s | check=%s",
