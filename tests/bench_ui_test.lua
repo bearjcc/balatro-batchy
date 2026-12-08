@@ -59,6 +59,15 @@ return function(T)
     end
     local logged = {}
     _G.sendInfoMessage = function(m) logged[#logged + 1] = m end
+    local bench_t = 0
+    _G.love = {
+        timer = { getTime = function() bench_t = bench_t + 0.2; return bench_t end },
+        filesystem = {
+            getInfo = function() return false end,
+            read = function() return "" end,
+            write = function() end,
+        },
+    }
 
     local f, err = loadfile(root .. "batchy.lua")
     check(f ~= nil, "batchy.lua parses: " .. tostring(err))
@@ -142,8 +151,12 @@ return function(T)
     check(Batchy.config.enable_batching == true, "batching setting restored after bench")
     check(Batchy.ui.status:find("Bench done"), "completion status: " .. tostring(Batchy.ui.status))
     local lines = 0
-    for _, l in ipairs(logged) do if l:find("bench:", 1, true) and l:find("scenario=light_pair_jolly", 1, true) then lines = lines + 1 end end
-    check(lines == 2, "two bench lines logged (got " .. lines .. ")")
+    for _, l in ipairs(logged) do
+        if l:find("bench:", 1, true) and l:find("scenario=light_pair_jolly", 1, true) and l:find("| check=", 1, true) then
+            lines = lines + 1
+        end
+    end
+    check(lines == 2, "two bench result lines logged (got " .. lines .. ")")
     check(Batchy.hand_seq == 2, "evaluate_play hook counted two hands")
 
     -- console path rejects outside a blind
@@ -185,15 +198,25 @@ return function(T)
     check(okb == false and msgb:find("j_golden_ticket", 1, true) and msgb:find("j_nope", 1, true), "start refuses with all bad keys listed: " .. tostring(msgb))
     check(Batchy.bench_runner.state == nil, "nothing started for a scenario with bad keys")
 
-    -- the bench never starts a hand while the game's event queue is busy (stale chips events)
+    -- blocking base-queue events stall the next hand; lingering non-blocking UI does not
     G.STAGE = "run"; G.STATE = G.STATES.SELECTING_HAND
-    G.E_MANAGER.queues = { base = { {} } }
+    G.E_MANAGER.queues = { base = { { blocking = true } } }
     local before = played
-    local m2, l2 = Batchy.bench_runner.run_named("light_pair_jolly", {})
+    Batchy.bench_runner.run_named("light_pair_jolly", {})
     local ev2 = events[#events]
     for _ = 1, 5 do ev2.func() end
-    check(played == before, "busy event queue: no hand is played yet")
+    check(played == before, "blocking event queue: no hand played yet")
     Batchy.bench_runner.stop()
-    G.E_MANAGER.queues = nil
     check(Batchy.bench_runner.state == nil, "stop() ends the bench")
+
+    G.E_MANAGER.queues = { base = { { blocking = false, blockable = false } } }
+    btn({ config = { ref_table = { scenario = "light_pair_jolly" } } })
+    ev2 = events[#events]
+    guard = 0
+    while Batchy.bench_runner.state and guard < 50 do
+        guard = guard + 1
+        if ev2.func() then break end
+    end
+    check(played > before, "non-blocking lingering events still allow bench play")
+    G.E_MANAGER.queues = nil
 end

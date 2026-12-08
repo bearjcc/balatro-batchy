@@ -6,6 +6,10 @@ local M = {}
 local LOG_FILE = "batchy_bench.log"
 M.suite_names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket" }
 
+local WAIT_READY_S = 60
+local WAIT_PLAY_S = 120
+local SETTLE_DEBOUNCE_S = 0.15
+
 local function now()
     if love and love.timer and love.timer.getTime then return love.timer.getTime() end
     return os.clock()
@@ -31,8 +35,9 @@ local function log_line(s)
 end
 
 function M.bench_log_path()
-    if love and love.filesystem then
-        return love.filesystem.getSaveDirectory() .. "/" .. LOG_FILE
+    if love and love.filesystem and love.filesystem.getSaveDirectory then
+        local ok, dir = pcall(love.filesystem.getSaveDirectory)
+        if ok and dir then return dir .. "/" .. LOG_FILE end
     end
     return LOG_FILE
 end
@@ -89,18 +94,37 @@ local function score_log10(v)
     return ok and r or nil
 end
 
--- The game queues the final chips update, hand draw and state change as events. Reading the
--- score or starting the next hand before the base queue drains races with them (stale chips get
--- added after we reset them, or the next play is ignored).
-local function events_idle()
-    local ok, idle = pcall(function()
-        local q = G.E_MANAGER and G.E_MANAGER.queues and G.E_MANAGER.queues.base
-        if not q then return true end
-        return #q == 0
-    end)
-    if ok then return idle end
+-- The game queues the final chips update, hand draw and state change as blocking events on the
+-- base queue. The queue is never empty (recurring UI uses blocking=false), so "drained" means no
+-- events left that can block hand flow — not #base == 0.
+local function event_blocks_progress(ev)
+    if type(ev) ~= "table" then return true end
+    if ev.blockable == false then return false end
+    if ev.blocking == false then return false end
     return true
 end
+
+local function base_queue_stats()
+    local ok, n, blocking = pcall(function()
+        local q = G.E_MANAGER and G.E_MANAGER.queues and G.E_MANAGER.queues.base
+        if not q then return 0, 0 end
+        local b = 0
+        for i = 1, #q do if event_blocks_progress(q[i]) then b = b + 1 end end
+        return #q, b
+    end)
+    if ok then return n, blocking end
+    return 0, 0
+end
+
+-- true when no blocking events remain on the base queue (safe to play or read chips).
+local function scoring_settled()
+    local _, blocking = base_queue_stats()
+    return blocking == 0
+end
+
+M.event_blocks_progress = event_blocks_progress
+M.base_queue_stats = base_queue_stats
+M.scoring_settled = scoring_settled
 
 local function chips_positive()
     local c = G.GAME.chips
@@ -214,6 +238,10 @@ function M.available(name)
 end
 
 local function finish(state, msg)
+    if not state then
+        M.state = nil
+        return
+    end
     Batchy.config.enable_batching = state.restore_batch
     if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
         Talisman.config_file.disable_anims = state.restore_anims
@@ -229,6 +257,32 @@ local function finish(state, msg)
     M.state = nil
     M.notify(msg)
 end
+
+local function timeout_abort(state, where)
+    local total, blocking = base_queue_stats()
+    local st = G and G.STATE
+    log_line(string.format(
+        "TIMEOUT %s | state=%s | base_events=%d | blocking_base=%d | waited_s=%.1f",
+        where, tostring(st), total, blocking, now() - state.phase_t))
+    finish(state, string.format("Bench aborted: %s timed out after %ds.", where, math.floor(now() - state.phase_t)))
+    return true
+end
+
+-- returns settled?, aborted?
+local function wait_settled(state, limit_s)
+    if scoring_settled() then
+        state.settle_since = state.settle_since or now()
+        if now() - state.settle_since >= SETTLE_DEBOUNCE_S then return true, false end
+        return false, false
+    end
+    state.settle_since = nil
+    if now() - state.phase_t > limit_s then
+        timeout_abort(state, "event_wait")
+        return false, true
+    end
+    return false, false
+end
+M.wait_settled = wait_settled
 
 local function fmt_chips(v)
     if v == nil then return "?" end
@@ -260,39 +314,45 @@ local function step()
 
     if s.phase == "ready" then
         if G.STATE ~= G.STATES.SELECTING_HAND then
-            if now() - s.phase_t > 60 then finish(s, "Bench aborted: hand never became ready.") return true end
+            if now() - s.phase_t > WAIT_READY_S then return timeout_abort(s, "ready_state") end
             return false
         end
-        if not events_idle() then
-            s.idle_since = nil
-            if now() - s.phase_t > 120 then finish(s, "Bench aborted: game events never settled.") return true end
-            return false
-        end
-        s.idle_since = s.idle_since or now()
-        local has_queue = G.E_MANAGER and G.E_MANAGER.queues and G.E_MANAGER.queues.base
-        if has_queue and now() - s.idle_since < 0.5 then return false end
+        local settled_ready, aborted = wait_settled(s, WAIT_READY_S)
+        if aborted or not M.state then return true end
+        if not settled_ready then return false end
         local job = s.jobs[s.i]
         if not job then
             finish(s, "Bench done. See batchy_bench.log")
             return true
         end
+        s.settle_since = nil
         Batchy.config.enable_batching = job.batch
         local ok, err = M.apply_scenario(job.sc)
         if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
         s.seq0 = Batchy.hand_seq or 0
         s.t_score = nil
         s.t0 = now()
-        s.phase, s.phase_t = "playing", now()
-        Batchy.ui.status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
+        s.phase, s.phase_t, s.settle_since = "playing", now(), nil
+        local status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
+        Batchy.ui.status = status
+        log_line(string.format("START scenario=%s | batch=%s | run %d/%d", job.name, tostring(job.batch), s.i, #s.jobs))
+        M.notify(status)
         G.FUNCS.play_cards_from_highlighted()
         return false
     elseif s.phase == "playing" then
         local last = Batchy.last_hand
         local scored = last and last.seq > s.seq0
-        if scored and not s.t_score and chips_positive() then s.t_score = now() - s.t0 end
-        local settled = scored and G.STATE == G.STATES.SELECTING_HAND and events_idle()
-            and (s.t_score or now() - s.phase_t > 30)
+        if scored and not s.t_score and chips_positive() and scoring_settled() then
+            s.t_score = now() - s.t0
+        end
+        local settled = scored
+            and G.STATE == G.STATES.SELECTING_HAND
+            and chips_positive()
+            and scoring_settled()
+            and s.t_score
         if settled then
+            s.settle_since = s.settle_since or now()
+            if now() - s.settle_since < SETTLE_DEBOUNCE_S then return false end
             local job = s.jobs[s.i]
             local score = G.GAME.chips
             local verdict = check_pair(s, job, score)
@@ -306,14 +366,26 @@ local function step()
             log_line(line)
             s.results[#s.results + 1] = { job = job, last = last, total = now() - s.t0 }
             s.i = s.i + 1
-            s.phase, s.phase_t = "ready", now()
-        elseif now() - s.phase_t > 900 then
-            finish(s, "Bench aborted: hand did not finish in 900s.")
-            return true
+            s.phase, s.phase_t, s.settle_since = "ready", now(), nil
+        elseif now() - s.phase_t > WAIT_PLAY_S then
+            return timeout_abort(s, "hand_play")
+        else
+            s.settle_since = nil
         end
         return false
     end
     return true
+end
+
+local function step_safe()
+    local ok, ret = pcall(step)
+    if not ok then
+        local s = M.state
+        log_line("ERROR step | " .. tostring(ret))
+        finish(s, "Bench aborted: " .. tostring(ret))
+        return true
+    end
+    return ret
 end
 
 -- names: list of scenario names (suite repeats each with batching off, then on)
@@ -340,9 +412,12 @@ function M.start(names, opts)
         end
     end
     M.state = {
-        jobs = jobs, i = 1, phase = "ready", phase_t = now(), results = {}, mismatches = 0,
+        jobs = jobs, i = 1, phase = "ready", phase_t = now(), settle_since = nil,
+        results = {}, mismatches = 0,
         restore_batch = Batchy.config.enable_batching,
     }
+    log_line(string.format("START suite | runs=%d | log=%s", #jobs, M.bench_log_path()))
+    Batchy.ui.status = string.format("Bench started (%d runs)...", #jobs)
     -- Vanilla would otherwise animate thousands of triggers; the A/B is about evaluation cost.
     if _G.Talisman and Talisman.config_file then
         M.state.restore_anims = Talisman.config_file.disable_anims
@@ -353,7 +428,7 @@ function M.start(names, opts)
         M.state.restore_frametime = Talisman.coroutine.frametime
         Talisman.coroutine.frametime = math.huge
     end
-    G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step }), "other")
+    G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step_safe }), "other")
     return true, string.format("Bench started: %d runs. Log: %s", #jobs, M.bench_log_path())
 end
 
