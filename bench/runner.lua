@@ -411,6 +411,8 @@ local function step()
         end
         s.settle_since = nil
         Batchy.config.enable_batching = job.batch
+        Batchy._bench_trace = s.trace
+        Batchy._trace_lines = nil
         local ok, err = M.apply_scenario(job.sc)
         if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
         s.seq0 = Batchy.hand_seq or 0
@@ -446,6 +448,10 @@ local function step()
                 (last and last.folded) or 0, (last and last.folded_reps) or 0, (last and last.suppressed) or 0,
                 fmt_chips(score), tostring(score_log10(score) and string.format("%.4f", score_log10(score)) or "?"), verdict)
             log_line(line)
+            if Batchy._trace_lines then
+                for _, tl in ipairs(Batchy._trace_lines) do log_line("TRACE " .. tl) end
+                Batchy._trace_lines = nil
+            end
             s.results[#s.results + 1] = { job = job, last = last, total = now() - s.t0 }
             s.i = s.i + 1
             s.phase, s.phase_t, s.settle_since = "ready", now(), nil
@@ -489,6 +495,8 @@ function M.parse_suite_console_args(args)
             local sk = a:match("^skip=(.+)$")
             if sk then extra.skip = M.parse_skip_list(sk) end
             if a == "control" then extra.control = true end
+            if a == "trace" then extra.trace = true end
+            if a == "order=on_first" then extra.order = "on_first" end
         end
     end
     return extra
@@ -509,7 +517,8 @@ function M.build_jobs(names, opts)
         end
         return jobs, opts.skip or {}
     end
-    local batches = opts.batch == nil and { false, true } or { opts.batch }
+    local default_batches = opts.order == "on_first" and { true, false } or { false, true }
+    local batches = opts.batch == nil and default_batches or { opts.batch }
     for _, b in ipairs(batches) do
         for _, n in ipairs(names) do
             if not skip_set[n] then
@@ -543,6 +552,7 @@ function M.start(names, opts)
         results = {}, mismatches = 0, nondeterministic = 0,
         restore_batch = Batchy.config.enable_batching,
         baseline = bench_state.capture(),
+        trace = opts.trace == true,
     }
     local mode = opts.control and "control" or "ab"
     log_line(string.format("START suite | mode=%s | runs=%d | log=%s", mode, #jobs, M.bench_log_path()))

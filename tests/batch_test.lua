@@ -147,6 +147,28 @@ return function(T)
         check(lh and lh.summary:find("folded=1", 1, true) ~= nil, "summary line mentions folded count")
     end
 
+    -- A3: foldable block but repetitions below min_reps (no fold) must match vanilla order
+    do
+        local v, o, w = run_both({ n = 3, jokers = { { key = "j_smiley", mult = 5 } }, cfg = { min_reps_to_batch = 4 } })
+        same(v, o, "A3 fold-candidate no-fold")
+        check(w.triggers == 3, "A3: three triggers (got " .. w.triggers .. ")")
+        check(o.ces > 0, "A3: unfolded path still ran triggers")
+    end
+
+    -- R: pathological-like stack (allowlisted + retrigger, no fold) matches vanilla
+    do
+        local reps_fn = function(card, ctx, reps)
+            for i = 2, 3 do reps[i] = { { message = "Again!", card = card } } end
+        end
+        local v, o = run_both({
+            n = 1, joker_copies = 2,
+            jokers = { { key = "j_cavendish", mult = 0 }, { key = "j_smiley", mult = 5 }, { key = "j_abstract", mult = 3 } },
+            reps_fn = reps_fn,
+            cfg = { min_reps_to_batch = 4 },
+        })
+        same(v, o, "R canvas-like no-fold")
+    end
+
     -- B: non-allowlisted joker: not folded, exact totals, first trigger shown, rest silenced
     do
         local v, o, w = run_both({ n = 5, jokers = { { key = "j_ceremonial", mult = 5 } } })

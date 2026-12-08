@@ -203,15 +203,15 @@ function Batchy.score_card_batched(card, context)
         local reps = { 1 }
         local j = 1
 
-        local function compute_reps(effects)
+        local function fill_reps(reps_out, effects, count_stats)
             context[ind_k] = nil
             context[rep_k] = true
             context.card_effects = effects
-            SMODS.calculate_repetitions(card, context, reps)
+            SMODS.calculate_repetitions(card, context, reps_out)
             context[rep_k] = nil
             context.card_effects = nil
-            if st then
-                local n = Batchy.trigger_count(reps)
+            if count_stats and st then
+                local n = Batchy.trigger_count(reps_out)
                 st.triggers = st.triggers + n
                 if n > 1 then st.multi = st.multi + 1 end
             end
@@ -249,21 +249,20 @@ function Batchy.score_card_batched(card, context)
                 SMODS.calculate_card_areas("individual", context, effects, { main_scoring = true })
             end
 
-            local folded, pre_reps, reject = false, false, nil
+            local folded, reject = false, nil
             local ops
             if reps[j] == 1 then
                 ops, reject = block_fold.extract_ops_from_effects(effects, card, context, allowlist)
+                if ops and st then st.candidates = st.candidates + 1 end
                 if ops then
-                    -- repetitions are needed before deciding; the block is foldable so the
-                    -- vanilla "trigger first" order does not matter for it
-                    compute_reps(effects)
-                    pre_reps = true
-                    if st then st.candidates = st.candidates + 1 end
-                    local ntrig = Batchy.trigger_count(reps)
+                    local peek = { 1 }
+                    fill_reps(peek, effects, false)
+                    local ntrig = Batchy.trigger_count(peek)
                     if ntrig >= min_r then
-                        if not block_fold.reps_inert(reps) then
+                        if not block_fold.reps_inert(peek) then
                             reject = "repetition entries have effects"
                         elseif Batchy.apply_folded_block(ops, ntrig, card) then
+                            fill_reps(reps, effects, true)
                             folded = true
                             if st then
                                 st.folded = st.folded + 1
@@ -273,19 +272,27 @@ function Batchy.score_card_batched(card, context)
                             reject = "fold refused (non-affine ops)"
                         end
                     end
-                    context[ind_k] = true
                 end
+            end
+
+            local function trace_before_trigger()
+                if not Batchy._bench_trace then return end
+                Batchy._trace_lines = Batchy._trace_lines or {}
+                local key = card and card.config and card.config.center and card.config.center.key or "?"
+                Batchy._trace_lines[#Batchy._trace_lines + 1] = string.format(
+                    "rep=%d card=%s chips=%s mult=%s ops=%s", j, tostring(key),
+                    tostring(hand_chips), tostring(mult), ops and "foldable" or "-")
             end
 
             if folded then
                 context[ind_k] = nil
                 j = #reps + 1
             else
-                if pre_reps then start_suppression() end
+                trace_before_trigger()
                 local flags = SMODS.trigger_effects(effects, card)
                 context[ind_k] = nil
-                if reps[j] == 1 and flags.calculated and not pre_reps then
-                    compute_reps(effects)
+                if reps[j] == 1 and flags.calculated then
+                    fill_reps(reps, effects, true)
                     if Batchy.trigger_count(reps) >= min_r then
                         if st then
                             local why = reject or "no scoring ops"
