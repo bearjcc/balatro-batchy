@@ -108,10 +108,16 @@ end
 local function area_limits()
     local function lim(name)
         local a = G and G[name]
-        if a and a.config and a.config.card_limit then return name .. "_lim=" .. tostring(a.config.card_limit) end
-        return name .. "_lim=?"
+        if not (a and a.config) then return name .. "_lim=?" end
+        local hl = a.config.highlighted_limit and (" hl=" .. tostring(a.config.highlighted_limit)) or ""
+        return name .. "_lim=" .. tostring(a.config.card_limit or "?") .. hl
     end
     return table.concat({ lim("jokers"), lim("hand"), lim("consumeables"), lim("play"), lim("discard") }, " ")
+end
+
+function M.hash(label)
+    local lines = M.build(label or "STATE")
+    return lines[#lines]:match("hash=(%x+)"), lines
 end
 
 function M.build(label)
@@ -131,6 +137,8 @@ function M.build(label)
     local probs = G and G.GAME and G.GAME.probabilities
     lines[#lines + 1] = "probabilities=" .. (probs and stable_serialize(probs, 0, {}) or "-")
     lines[#lines + 1] = "dollars=" .. tostring(G and G.GAME and G.GAME.dollars)
+    lines[#lines + 1] = "consumeables_n=" .. tostring(G and G.consumeables and G.consumeables.cards and #G.consumeables.cards or 0)
+    lines[#lines + 1] = "hand_cards_n=" .. tostring(G and G.hand and G.hand.cards and #G.hand.cards or 0)
     if G and G.GAME and G.GAME.used_vouchers then
         lines[#lines + 1] = "used_vouchers=" .. stable_serialize(G.GAME.used_vouchers, 0, {})
     end

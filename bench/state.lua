@@ -53,23 +53,37 @@ end
 
 local AREA_LIMIT_KEYS = { "jokers", "hand", "consumeables", "play", "discard", "deck" }
 
+local function capture_area_cfg(a)
+    if not (a and a.config) then return nil end
+    local e = {}
+    if type(a.config.card_limit) == "number" then e.card_limit = a.config.card_limit end
+    if type(a.config.highlighted_limit) == "number" then e.highlighted_limit = a.config.highlighted_limit end
+    if next(e) == nil then return nil end
+    return e
+end
+
 local function capture_area_limits()
     local lim = {}
     if not G then return lim end
     for _, name in ipairs(AREA_LIMIT_KEYS) do
-        local a = G[name]
-        if a and a.config and type(a.config.card_limit) == "number" then
-            lim[name] = a.config.card_limit
-        end
+        local e = capture_area_cfg(G[name])
+        if e then lim[name] = e end
     end
     return lim
 end
 
 local function restore_area_limits(lim)
     if not lim or not G then return end
-    for name, n in pairs(lim) do
+    for name, entry in pairs(lim) do
         local a = G[name]
-        if a and a.config then a.config.card_limit = n end
+        if a and a.config then
+            if type(entry) == "number" then
+                a.config.card_limit = entry
+            elseif type(entry) == "table" then
+                if entry.card_limit ~= nil then a.config.card_limit = entry.card_limit end
+                if entry.highlighted_limit ~= nil then a.config.highlighted_limit = entry.highlighted_limit end
+            end
+        end
     end
 end
 

@@ -48,8 +48,8 @@ return function(T)
     check(G.GAME.dollars == 5, "restore dollars with live objects present")
 
     _G.G = {
-        jokers = { config = { card_limit = 5 } },
-        hand = { config = { card_limit = 8 } },
+        jokers = { config = { card_limit = 5, highlighted_limit = 5 } },
+        hand = { config = { card_limit = 8, highlighted_limit = 5 } },
         consumeables = { config = { card_limit = 2 } },
         play = { config = { card_limit = 5 } },
         discard = { config = { card_limit = 500 } },
@@ -59,9 +59,11 @@ return function(T)
     snap = st.capture()
     G.jokers.config.card_limit = 50
     G.hand.config.card_limit = 50
+    G.hand.config.highlighted_limit = 52
     st.restore(snap)
     check(G.jokers.config.card_limit == 5, "restore jokers card_limit (stencil slots)")
     check(G.hand.config.card_limit == 8, "restore hand card_limit after held scenarios")
+    check(G.hand.config.highlighted_limit == 5, "restore hand highlighted_limit after whole-deck scenario")
 
     _G.G = { GAME = {
         hands = { ["Five of a Kind"] = { level = 1, mult = 8, chips = 120 } },
@@ -104,4 +106,14 @@ return function(T)
     }
     local suite_jobs = R.build_jobs({ "canvas", "leak_note" }, {})
     check(#suite_jobs == 2, "bench_skip scenarios omitted from suite jobs")
+
+    local specs = R.standard_deck_specs()
+    check(#specs == 52, "standard_deck_specs is 52 cards")
+
+    Batchy.bench_scenarios = { plain = { jokers = { "j_jolly" }, needs_cryptid = false } }
+    _G.SMODS = { Mods = { Cryptid = true }, create_card = function() return { ability = { extra = {}, immutable = {} }, add_to_deck = function() end, config = { center = { key = "x" } } } end }
+    local sc = { jokers = { "j_jolly" } }
+    R.ensure_suite_chad(sc)
+    check(sc.jokers[2] == "j_cry_chad", "ensure_suite_chad inserts Chad at slot 2")
+    check(sc.joker_vars.j_cry_chad.extra.retriggers == 25, "Chad retriggers set to cap 25")
 end

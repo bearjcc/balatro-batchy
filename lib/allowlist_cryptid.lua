@@ -11,4 +11,10 @@ return {
     { key = "j_cry_multiply", reason = "xmult if conditions", purity = "pure", contexts = { joker_main = true }, role = "block" },
     { key = "e_cry_mosaic", reason = "xchips edition", purity = "pure", contexts = { individual = true }, role = "block" },
     { key = "e_cry_astral", reason = "^mult edition (pow-only block)", purity = "pure", contexts = { individual = true }, role = "block" },
+    { key = "j_cry_boredom", reason = "pseudorandom retrigger (cry_boredom_joker); must not fold", purity = "sampled", contexts = { repetition = true, retrigger_joker_check = true }, role = "retrigger" },
+    { key = "j_cry_spectrogram", reason = "retrigger rightmost joker by echo count (set in before)", purity = "pure", contexts = { retrigger_joker_check = true }, role = "retrigger" },
+    { key = "j_cry_clockwork", reason = "counter/state machine steel effects", purity = "ordered", contexts = { joker_main = true, repetition = true, individual = true, before = true }, role = "block" },
+    { key = "j_cry_lebaron_james", reason = "mutates hand size and immutable.added_h", purity = "ordered", contexts = {}, role = "block" },
+    { key = "m_cry_echo", reason = "echo enhancement (feeds Spectrogram)", purity = "pure", contexts = { individual = true }, role = "block" },
+    { key = "j_perkeo", reason = "creates consumables (shop); not a scoring fold op", purity = "ordered", contexts = {}, role = "block" },
 }

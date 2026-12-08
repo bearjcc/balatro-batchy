@@ -98,6 +98,8 @@ end
 check(allow.get("j_blueprint") == nil, "blueprint removed from allowlist")
 check(allow.get("j_brainstorm") == nil, "brainstorm removed")
 check(allow.get("j_cry_crustulum") == nil, "crustulum removed")
+check(not allow.can_batch_key("j_cry_boredom", { retrigger_joker_check = true }), "Boredom is sampled RNG, never folded")
+check(not allow.can_batch_key("j_cry_clockwork", { joker_main = true }), "Clockwork is ordered state, never folded")
 
 check(fold.fold_additive(4, 12) == 48, "add fold sanity")
 

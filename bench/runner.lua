@@ -8,7 +8,14 @@ M.suite_names = {
     "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain",
     "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket",
     "held_steel_mime_30", "held_steel_mime_50", "held_baron_kings_50",
+    "stress_perkeo_neg_planets", "prob_boredom_retrigger", "prob_spectrogram_echo",
+    "state_lebaron_james", "state_clockwork_steel", "play_thirty_hack_red", "play_whole_deck_52",
 }
+
+-- Chad (j_cry_chad): retriggers G.jokers.cards[1]. Bench sets extra.retriggers to 25 (immutable.max_retriggers).
+-- In a run, Oil Lamp (j_cry_oil_lamp) multiplies the joker to its right by 1.2 each end_of_round; we use the cap directly.
+M.CRYPTID_CHAD_KEY = "j_cry_chad"
+M.CRYPTID_CHAD_RETRIGGERS = 25
 
 local WAIT_READY_S = 60
 local WAIT_PLAY_S = 120
@@ -61,6 +68,46 @@ local bench_fingerprint = load_bench_fingerprint()
 function M.log_fingerprint(label)
     if not bench_fingerprint then return end
     for _, line in ipairs(bench_fingerprint.build(label)) do log_line(line) end
+end
+
+function M.current_state_hash()
+    if not bench_fingerprint or not bench_fingerprint.hash then return nil end
+    local h = bench_fingerprint.hash("STATE end")
+    return h
+end
+
+local DECK_RANKS = { "2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A" }
+local DECK_SUITS = { "S", "H", "C", "D" }
+
+function M.standard_deck_specs()
+    local specs = {}
+    for _, suit in ipairs(DECK_SUITS) do
+        for _, rank in ipairs(DECK_RANKS) do
+            specs[#specs + 1] = { rank = rank, suit = suit }
+        end
+    end
+    return specs
+end
+
+function M.ensure_suite_chad(sc)
+    if not sc or sc.no_suite_chad or sc.bench_skip then return end
+    if not (SMODS and SMODS.Mods and SMODS.Mods.Cryptid) then return end
+    sc.jokers = sc.jokers or {}
+    local has_chad = false
+    for _, k in ipairs(sc.jokers) do
+        if k == M.CRYPTID_CHAD_KEY then has_chad = true break end
+    end
+    sc.joker_vars = sc.joker_vars or {}
+    if has_chad then
+        sc.joker_vars[M.CRYPTID_CHAD_KEY] = sc.joker_vars[M.CRYPTID_CHAD_KEY] or { extra = { retriggers = M.CRYPTID_CHAD_RETRIGGERS } }
+        local ex = sc.joker_vars[M.CRYPTID_CHAD_KEY].extra or {}
+        ex.retriggers = math.min(M.CRYPTID_CHAD_RETRIGGERS, tonumber(ex.retriggers) or M.CRYPTID_CHAD_RETRIGGERS)
+        sc.joker_vars[M.CRYPTID_CHAD_KEY].extra = ex
+        return
+    end
+    if #sc.jokers == 0 then sc.jokers[1] = "j_jolly" end
+    table.insert(sc.jokers, 2, M.CRYPTID_CHAD_KEY)
+    sc.joker_vars[M.CRYPTID_CHAD_KEY] = { extra = { retriggers = M.CRYPTID_CHAD_RETRIGGERS } }
 end
 
 local function info(msg)
@@ -255,6 +302,16 @@ local function spawn_playing_card(spec)
     return card
 end
 
+local function spawn_consumable(key, edition)
+    if not (G.consumeables and SMODS.create_card) then return nil, "no consumeables area" end
+    local card = SMODS.create_card({ key = key, area = G.consumeables, skip_materialize = true })
+    if not card then return nil, "could not create consumable " .. tostring(key) end
+    if edition then card:set_edition(edition, true, true) end
+    card:add_to_deck()
+    G.consumeables:emplace(card)
+    return card
+end
+
 -- Build the scenario in the current blind and make the played cards highlighted.
 function M.apply_scenario(sc)
     local bad = M.validate(sc)
@@ -262,26 +319,52 @@ function M.apply_scenario(sc)
     if M.state and M.state.baseline then bench_state.restore(M.state.baseline) end
     bench_state.apply_seed(sc and sc.seed)
     bench_state.clear_run_areas()
+    M.ensure_suite_chad(sc)
     -- keep the blind unwinnable and hands/discards plentiful so the bench never ends the round
     G.GAME.chips = big(0)
     G.GAME.blind.chips = unbeatable()
     G.GAME.current_round.hands_left = 99
     G.GAME.current_round.discards_left = 99
+    local full_deck_n = sc.hand_full_deck and 52 or 0
     local extra_n = (sc.hand_generate and sc.hand_generate.count) or 0
-    local hand_n = #(sc.hand or {}) + extra_n
+    local hand_n = #(sc.hand or {}) + extra_n + full_deck_n
     local hand_limit = sc.hand_limit or hand_n
     local need = #(sc.jokers or {}) + 1
     if G.jokers.config.card_limit < need then G.jokers.config.card_limit = need end
     if G.hand.config.card_limit < hand_limit then G.hand.config.card_limit = hand_limit end
+    if sc.highlight_limit and G.hand and G.hand.config then
+        local hl = sc.highlight_limit
+        if type(G.hand.config.highlighted_limit) == "number" then
+            G.hand.config.highlighted_limit = math.max(G.hand.config.highlighted_limit, hl)
+        else
+            G.hand.config.highlighted_limit = hl
+        end
+    end
+    if sc.consumable_limit and G.consumeables and G.consumeables.config then
+        G.consumeables.config.card_limit = math.max(G.consumeables.config.card_limit or 1, sc.consumable_limit)
+    end
+    if sc.modifiers and G.GAME then
+        G.GAME.modifiers = G.GAME.modifiers or {}
+        for k, v in pairs(sc.modifiers) do G.GAME.modifiers[k] = v end
+    end
 
     for _, key in ipairs(sc.jokers or {}) do
         local vars = sc.joker_vars and sc.joker_vars[key]
         local c, err = spawn_joker(key, vars and vars.extra)
         if not c then return false, err end
+        if vars and vars.immutable and c.ability and c.ability.immutable then
+            for k, v in pairs(vars.immutable) do c.ability.immutable[k] = v end
+        end
     end
     for _, spec in ipairs(sc.hand or {}) do
         local c, err = spawn_playing_card(spec)
         if not c then return false, err end
+    end
+    if sc.hand_full_deck then
+        for _, spec in ipairs(M.standard_deck_specs()) do
+            local c, err = spawn_playing_card(spec)
+            if not c then return false, err end
+        end
     end
     local gen = sc.hand_generate
     if gen and gen.count and gen.spec then
@@ -290,7 +373,19 @@ function M.apply_scenario(sc)
             if not c then return false, err end
         end
     end
-    for _, idx in ipairs(sc.played_indices or { 1, 2 }) do
+    local cg = sc.consumable_generate
+    if cg and cg.count and cg.key then
+        for _ = 1, cg.count do
+            local c, err = spawn_consumable(cg.key, cg.edition)
+            if not c then return false, err end
+        end
+    end
+    local played = sc.played_indices
+    if sc.play_all then
+        played = {}
+        for i = 1, #(G.hand.cards or {}) do played[i] = i end
+    end
+    for _, idx in ipairs(played or { 1, 2 }) do
         local c = G.hand.cards[idx]
         if c then G.hand:add_to_highlighted(c, true) end
     end
@@ -319,6 +414,7 @@ function M.validate(sc)
     for _, spec in ipairs(sc.hand or {}) do check_spec(spec) end
     if sc.hand_generate and sc.hand_generate.spec then check_spec(sc.hand_generate.spec) end
     for k in pairs(sc.joker_vars or {}) do need(centers, k, "joker_vars joker") end
+    if sc.consumable_generate and sc.consumable_generate.key then need(centers, sc.consumable_generate.key, "consumable") end
     return bad
 end
 
@@ -350,6 +446,9 @@ local function finish(state, msg)
     end
     if state.mismatches and state.mismatches > 0 then
         msg = string.format("%s  !! %d MISMATCH (batched score differs from vanilla) !!", msg, state.mismatches)
+    end
+    if state.state_mismatches and state.state_mismatches > 0 then
+        msg = string.format("%s  !! %d STATE_MISMATCH (post-hand fingerprint differs) !!", msg, state.state_mismatches)
     end
     if state.nondeterministic and state.nondeterministic > 0 then
         msg = string.format("%s  !! %d NONDETERMINISTIC (vanilla pass differed) !!", msg, state.nondeterministic)
@@ -414,6 +513,7 @@ local function check_pair(s, job, score)
     s.control_scores = s.control_scores or {}
     s.control_dollars = s.control_dollars or {}
     s.scenario_env = s.scenario_env or {}
+    s.state_fp = s.state_fp or {}
     if job.control_pass then
         local key = job.name
         if job.control_pass == 1 then
@@ -443,6 +543,7 @@ local function check_pair(s, job, score)
     if not job.batch then
         s.scores[job.name] = score
         s.scenario_env[job.name] = s.start_dollars
+        if s.end_state_hash then s.state_fp[job.name] = s.end_state_hash end
         return "n/a"
     end
     local ref = s.scores[job.name]
@@ -455,6 +556,15 @@ local function check_pair(s, job, score)
         if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
         log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
         return "ENV_MISMATCH"
+    end
+    local fp_ref = s.state_fp[job.name]
+    if fp_ref and s.end_state_hash and fp_ref ~= s.end_state_hash then
+        s.state_mismatches = (s.state_mismatches or 0) + 1
+        local msg = string.format("STATE_MISMATCH %s: vanilla_fp=%s batched_fp=%s score_vanilla=%s score_batched=%s",
+            job.name, tostring(fp_ref), tostring(s.end_state_hash), tostring(ref), tostring(score))
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "STATE_MISMATCH"
     end
     if scores_match(ref, score) then return "OK" end
     s.mismatches = (s.mismatches or 0) + 1
@@ -494,6 +604,7 @@ local function step()
         s.chips0 = G.GAME and G.GAME.chips
         s.t_score = nil
         s.t0 = now()
+        s.play_limit_s = job.sc.play_timeout_s or WAIT_PLAY_S
         s.phase, s.phase_t, s.settle_since = "playing", now(), nil
         local batch_lbl = job.control_pass and ("control-" .. job.control_pass) or tostring(job.batch)
         local status = string.format("Running %s (batch %s) %d/%d", job.name, batch_lbl == "true" and "on" or (batch_lbl == "false" and "off" or batch_lbl), s.i, #s.jobs)
@@ -519,6 +630,10 @@ local function step()
             if now() - s.settle_since < SETTLE_DEBOUNCE_S then return false end
             local job = s.jobs[s.i]
             local score = read_hand_score(s)
+            s.end_state_hash = M.current_state_hash()
+            if s.end_state_hash then
+                M.log_fingerprint("FINGERPRINT end scenario=" .. job.name .. " batch=" .. tostring(job.batch))
+            end
             local verdict = check_pair(s, job, score)
             local line = string.format(
                 "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | to_score_s=%s | total_s=%.2f | triggers=%d multi=%d folded=%d folded_triggers=%d ui_suppressed=%d | score=%s log10=%s | check=%s",
@@ -536,7 +651,7 @@ local function step()
             s.results[#s.results + 1] = { job = job, last = last, total = now() - s.t0 }
             s.i = s.i + 1
             s.phase, s.phase_t, s.settle_since = "ready", now(), nil
-        elseif now() - s.phase_t > WAIT_PLAY_S then
+        elseif now() - s.phase_t > (s.play_limit_s or WAIT_PLAY_S) then
             return timeout_abort(s, "hand_play", play_diag(s))
         else
             s.settle_since = nil
