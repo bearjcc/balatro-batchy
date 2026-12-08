@@ -426,6 +426,40 @@ return function(T)
         same(ref, snapshot(), "S canvas-like after heavy fold + boundary reset")
     end
 
+    -- R: held-in-hand steel + Mime retriggers fold like played-card blocks.
+    do
+        local function steel_card()
+            return { config = { center = { key = "c_base" } }, enhancement = "m_steel" }
+        end
+        local held_ctx = { cardarea = "hand" }
+        new_world({
+            n = 25,
+            card = steel_card(),
+            jokers = {},
+            reps_fn = function(card, ctx, reps)
+                for i = 2, 25 do reps[i] = { { message = "Again!", card = card } } end
+            end,
+        })
+        _G.eval_card = function(c, ctx)
+            if ctx.main_scoring and ctx.cardarea == "hand" then
+                return { enhancement = { x_mult = 1.5, scored_card = c } }
+            end
+            if ctx.main_scoring then return { playing_card = { chips = 5, scored_card = c } } end
+            return {}
+        end
+        SMODS.calculate_card_areas = function() end
+        Batchy.config.min_reps_to_batch = 4
+        Batchy.config.enable_batching = true
+        local c = steel_card()
+        Batchy._orig_score_card(c, held_ctx)
+        local v = snapshot()
+        W.triggers = 0
+        hand_chips, mult = 100, 10
+        SMODS.score_card(c, held_ctx)
+        same(v, snapshot(), "R held steel mime reps batched == vanilla")
+        check(W.triggers == 0, "R held steel fold skips per-rep trigger_effects")
+    end
+
     -- Q: Amulet-style split evaluate_play (globals intro/after, scoring spread over coroutine slices).
     -- Stats must cover the whole hand, not just the first slice.
     do

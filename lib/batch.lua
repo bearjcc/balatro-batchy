@@ -83,10 +83,55 @@ local function trace_rep(rep, card, ops)
 end
 Batchy.trace_rep = trace_rep
 
+local SCORE_OP_KEYS = {
+    chips = true, chip_mod = true, mult = true, mult_mod = true, x_mult = true, Xmult_mod = true,
+    emult = true, xchips = true, Xchip_mod = true,
+}
+
+local function effect_source_key(sub)
+    if not sub or type(sub) ~= "table" then return "?" end
+    local c = sub.card or sub.scored_card
+    if c and c.config and c.config.center and c.config.center.key then return c.config.center.key end
+    return "?"
+end
+
+local function trace_joker_trigger(effects, chips0, mult0)
+    if not Batchy._bench_trace or Batchy._fold_context then return end
+    Batchy._trace_lines = Batchy._trace_lines or {}
+    for _, eff in ipairs(effects or {}) do
+        for section, sub in pairs(eff) do
+            if type(sub) == "table" then
+                local has_score = false
+                local parts = {}
+                for k, v in pairs(sub) do
+                    if SCORE_OP_KEYS[k] then
+                        has_score = true
+                        parts[#parts + 1] = k .. "=" .. tostring(v)
+                    end
+                end
+                if has_score then
+                    Batchy._trace_lines[#Batchy._trace_lines + 1] = string.format(
+                        "joker rep=- key=%s section=%s %s chips_before=%s mult_before=%s chips_after=%s mult_after=%s batch=%s",
+                        effect_source_key(sub), tostring(section), table.concat(parts, " "),
+                        tostring(chips0), tostring(mult0), tostring(hand_chips), tostring(mult),
+                        tostring(Batchy.config and Batchy.config.enable_batching))
+                end
+            end
+        end
+    end
+end
+
 local function begin_hand()
     Batchy.hand_scoring_boundary_reset()
     Batchy.stats = new_stats()
     Batchy._hand_t0 = now()
+    if Batchy._bench_trace and G and G.GAME then
+        Batchy._trace_lines = Batchy._trace_lines or {}
+        Batchy._trace_lines[#Batchy._trace_lines + 1] = string.format(
+            "hand_start dollars=%s round_chips=%s batch=%s",
+            tostring(G.GAME.dollars), tostring(G.GAME.chips),
+            tostring(Batchy.config and Batchy.config.enable_batching))
+    end
 end
 
 local function end_hand()
@@ -150,6 +195,16 @@ function Batchy.batch_install(lib)
     block_fold = lib.block_fold
 
     Batchy._orig_score_card = SMODS.score_card
+    Batchy._orig_trigger_effects = SMODS.trigger_effects
+    SMODS.trigger_effects = function(effects, ...)
+        if Batchy._bench_trace and not Batchy._fold_context and type(effects) == "table" then
+            local c0, m0 = hand_chips, mult
+            local r1, r2, r3, r4 = Batchy._orig_trigger_effects(effects, ...)
+            trace_joker_trigger(effects, c0, m0)
+            return r1, r2, r3, r4
+        end
+        return Batchy._orig_trigger_effects(effects, ...)
+    end
     Batchy.hook_evaluate_play()
 
     -- Stats are collected whether or not batching is on, so runs can be compared. Our own

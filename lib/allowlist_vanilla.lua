@@ -30,6 +30,8 @@ return {
     { key = "j_wrathful_joker", reason = "+mult spade", purity = "pure", contexts = { individual = true }, role = "block" },
     { key = "j_gluttenous_joker", reason = "+mult club", purity = "pure", contexts = { individual = true }, role = "block" },
     { key = "j_smiley", reason = "+mult face", purity = "pure", contexts = { individual = true }, role = "block" },
+    { key = "j_baron", reason = "xmult per King held", purity = "pure", contexts = { individual = true }, role = "block" },
+    { key = "j_mime", reason = "retrigger held cards", purity = "pure", contexts = { repetition = true }, role = "retrigger" },
     { key = "j_cavendish", reason = "xmult", purity = "pure", contexts = { joker_main = true }, role = "block" },
     { key = "m_bonus", reason = "+chips enhancement", purity = "pure", contexts = { individual = true }, role = "block" },
     { key = "m_mult", reason = "+mult enhancement", purity = "pure", contexts = { individual = true }, role = "block" },

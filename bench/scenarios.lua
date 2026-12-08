@@ -120,9 +120,64 @@ return {
             { rank = "J", suit = "D", enhancement = "m_gold" },
             { rank = "8", suit = "D", enhancement = "m_gold" },
         },
-        played_indices = { 1, 2, 3, 4, 5 },
+        played_indices = { 1 },
         joker_vars = {
             j_cry_mstack = { extra = { retriggers = 10 } },
         },
+    },
+    held_steel_mime_30 = {
+        label = "held_steel_mime_30",
+        seed = "BATCHY8STL30",
+        description = "30 held steel (red seal) + Mime; play one deuce. Held-in-hand mult retriggers (~25 cap per source).",
+        needs_cryptid = false,
+        jokers = { "j_mime" },
+        hand = {
+            { rank = "2", suit = "H" },
+        },
+        hand_generate = {
+            count = 29,
+            spec = { rank = "2", suit = "S", enhancement = "m_steel", seal = "Red" },
+        },
+        hand_limit = 30,
+        played_indices = { 1 },
+    },
+    held_steel_mime_50 = {
+        label = "held_steel_mime_50",
+        seed = "BATCHY9STL50",
+        description = "50 held steel (red seal) + Mime; play one card. Stress batched held x1.5^n folding.",
+        needs_cryptid = false,
+        jokers = { "j_mime" },
+        hand = {
+            { rank = "3", suit = "H" },
+        },
+        hand_generate = {
+            count = 49,
+            spec = { rank = "2", suit = "S", enhancement = "m_steel", seal = "Red" },
+        },
+        hand_limit = 50,
+        played_indices = { 1 },
+    },
+    held_baron_kings_50 = {
+        label = "held_baron_kings_50",
+        seed = "BATCHYABRN50",
+        description = "50 held Kings (red seal) + Baron + Mime; play one deuce. Baron x1.5 per King held, Mime retriggers.",
+        needs_cryptid = false,
+        jokers = { "j_baron", "j_mime" },
+        hand = {
+            { rank = "2", suit = "H" },
+        },
+        hand_generate = {
+            count = 49,
+            spec = { rank = "K", suit = "S", seal = "Red" },
+        },
+        hand_limit = 50,
+        played_indices = { 1 },
+    },
+    -- Gold/blue seal dollars and planet creation fire at end of round, not during evaluate_play.
+    held_gold_blue_eor_note = {
+        label = "held_gold_blue_eor_note",
+        bench_skip = true,
+        description = "Documented only: held gold + blue seals need an end-of-round bench step (not play scoring).",
+        needs_cryptid = false,
     },
 }

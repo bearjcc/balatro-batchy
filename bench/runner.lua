@@ -4,7 +4,11 @@
 local M = {}
 
 local LOG_FILE = "batchy_bench.log"
-M.suite_names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket" }
+M.suite_names = {
+    "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain",
+    "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket",
+    "held_steel_mime_30", "held_steel_mime_50", "held_baron_kings_50",
+}
 
 local WAIT_READY_S = 60
 local WAIT_PLAY_S = 120
@@ -240,9 +244,12 @@ function M.apply_scenario(sc)
     G.GAME.blind.chips = unbeatable()
     G.GAME.current_round.hands_left = 99
     G.GAME.current_round.discards_left = 99
+    local extra_n = (sc.hand_generate and sc.hand_generate.count) or 0
+    local hand_n = #(sc.hand or {}) + extra_n
+    local hand_limit = sc.hand_limit or hand_n
     local need = #(sc.jokers or {}) + 1
     if G.jokers.config.card_limit < need then G.jokers.config.card_limit = need end
-    if G.hand.config.card_limit < #(sc.hand or {}) then G.hand.config.card_limit = #sc.hand end
+    if G.hand.config.card_limit < hand_limit then G.hand.config.card_limit = hand_limit end
 
     for _, key in ipairs(sc.jokers or {}) do
         local vars = sc.joker_vars and sc.joker_vars[key]
@@ -252,6 +259,13 @@ function M.apply_scenario(sc)
     for _, spec in ipairs(sc.hand or {}) do
         local c, err = spawn_playing_card(spec)
         if not c then return false, err end
+    end
+    local gen = sc.hand_generate
+    if gen and gen.count and gen.spec then
+        for _ = 1, gen.count do
+            local c, err = spawn_playing_card(gen.spec)
+            if not c then return false, err end
+        end
     end
     for _, idx in ipairs(sc.played_indices or { 1, 2 }) do
         local c = G.hand.cards[idx]
@@ -273,12 +287,14 @@ function M.validate(sc)
     end
     local centers = G and G.P_CENTERS
     for _, k in ipairs(sc.jokers or {}) do need(centers, k, "joker") end
-    for _, spec in ipairs(sc.hand or {}) do
+    local function check_spec(spec)
         if spec.enhancement then need(centers, spec.enhancement, "enhancement") end
         if spec.edition then need(centers, spec.edition, "edition") end
         if spec.seal and G.P_SEALS then need(G.P_SEALS, spec.seal, "seal") end
         if G.P_CARDS then need(G.P_CARDS, tostring(spec.suit) .. "_" .. tostring(spec.rank), "card") end
     end
+    for _, spec in ipairs(sc.hand or {}) do check_spec(spec) end
+    if sc.hand_generate and sc.hand_generate.spec then check_spec(sc.hand_generate.spec) end
     for k in pairs(sc.joker_vars or {}) do need(centers, k, "joker_vars joker") end
     return bad
 end
@@ -347,6 +363,14 @@ local function fmt_chips(v)
     return tostring(v)
 end
 
+local function env_dollars_close(a, b)
+    if a == nil and b == nil then return true end
+    if a == nil or b == nil then return false end
+    if Num.close(a, b, 1e-9) then return true end
+    return tonumber(tostring(a)) == tonumber(tostring(b))
+end
+M.env_dollars_close = env_dollars_close
+
 local function scores_match(ref, score)
     local la, lb = score_log10(ref), score_log10(score)
     if Num.close(ref, score, 1e-9) then return true end
@@ -359,14 +383,25 @@ M.scores_match = scores_match
 local function check_pair(s, job, score)
     s.scores = s.scores or {}
     s.control_scores = s.control_scores or {}
+    s.control_dollars = s.control_dollars or {}
+    s.scenario_env = s.scenario_env or {}
     if job.control_pass then
         local key = job.name
         if job.control_pass == 1 then
             s.control_scores[key] = score
+            s.control_dollars[key] = s.start_dollars
             return "control-1"
         end
         local ref = s.control_scores[key]
         if ref == nil then return "no-control-ref" end
+        if not env_dollars_close(s.control_dollars[key], s.start_dollars) then
+            s.nondeterministic = (s.nondeterministic or 0) + 1
+            local msg = string.format("NONDETERMINISTIC_ENV %s: pass1_dollars=%s pass2_dollars=%s", key,
+                tostring(s.control_dollars[key]), tostring(s.start_dollars))
+            if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+            log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+            return "NONDETERMINISTIC_ENV"
+        end
         if scores_match(ref, score) then return "OK" end
         s.nondeterministic = (s.nondeterministic or 0) + 1
         local msg = string.format("NONDETERMINISTIC %s: pass1=%s (log10=%s) pass2=%s (log10=%s)", key,
@@ -378,10 +413,20 @@ local function check_pair(s, job, score)
     end
     if not job.batch then
         s.scores[job.name] = score
+        s.scenario_env[job.name] = s.start_dollars
         return "n/a"
     end
     local ref = s.scores[job.name]
     if ref == nil then return "no-reference" end
+    local env_ref = s.scenario_env[job.name]
+    if env_ref ~= nil and not env_dollars_close(env_ref, s.start_dollars) then
+        s.mismatches = (s.mismatches or 0) + 1
+        local msg = string.format("ENV_MISMATCH %s: vanilla_start_dollars=%s batched_start_dollars=%s score_vanilla=%s score_batched=%s",
+            job.name, tostring(env_ref), tostring(s.start_dollars), tostring(ref), tostring(score))
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "ENV_MISMATCH"
+    end
     if scores_match(ref, score) then return "OK" end
     s.mismatches = (s.mismatches or 0) + 1
     local msg = string.format("MISMATCH %s: vanilla=%s (log10=%s) batched=%s (log10=%s)", job.name,
@@ -415,6 +460,7 @@ local function step()
         Batchy._trace_lines = nil
         local ok, err = M.apply_scenario(job.sc)
         if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
+        s.start_dollars = G.GAME and G.GAME.dollars
         s.seq0 = Batchy.hand_seq or 0
         s.chips0 = G.GAME and G.GAME.chips
         s.t_score = nil
@@ -423,7 +469,8 @@ local function step()
         local batch_lbl = job.control_pass and ("control-" .. job.control_pass) or tostring(job.batch)
         local status = string.format("Running %s (batch %s) %d/%d", job.name, batch_lbl == "true" and "on" or (batch_lbl == "false" and "off" or batch_lbl), s.i, #s.jobs)
         Batchy.ui.status = status
-        log_line(string.format("START scenario=%s | batch=%s | run %d/%d", job.name, batch_lbl, s.i, #s.jobs))
+        log_line(string.format("START scenario=%s | batch=%s | start_dollars=%s | run %d/%d",
+            job.name, batch_lbl, tostring(s.start_dollars), s.i, #s.jobs))
         M.notify(status)
         G.FUNCS.play_cards_from_highlighted()
         return false
@@ -537,8 +584,8 @@ function M.build_jobs(names, opts)
     local jobs = {}
     if opts.control then
         for _, n in ipairs(names) do
-            if Batchy.bench_scenarios[n] then
-                local sc = Batchy.bench_scenarios[n]
+            local sc = Batchy.bench_scenarios[n]
+            if sc and not sc.bench_skip then
                 jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 1 }
                 jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 2 }
             end
@@ -549,8 +596,9 @@ function M.build_jobs(names, opts)
     local batches = opts.batch == nil and default_batches or { opts.batch }
     for _, b in ipairs(batches) do
         for _, n in ipairs(names) do
-            if Batchy.bench_scenarios[n] then
-                jobs[#jobs + 1] = { name = n, sc = Batchy.bench_scenarios[n], batch = b }
+            local sc = Batchy.bench_scenarios[n]
+            if sc and not sc.bench_skip then
+                jobs[#jobs + 1] = { name = n, sc = sc, batch = b }
             end
         end
     end

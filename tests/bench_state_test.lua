@@ -9,13 +9,19 @@ return function(T)
     _G.G = { GAME = {
         hands = { ["Five of a Kind"] = { level = 1, mult = 8, chips = 120 } },
         pseudorandom = { seed = "OLDBENCH", hashed_seed = 0.5, shop = 0.77 },
+        dollars = 4,
+        current_round = { hands_left = 3, discards_left = 2 },
     } }
     local snap = st.capture()
     G.GAME.hands["Five of a Kind"].level = 3
     G.GAME.pseudorandom.shop = 0.01
+    G.GAME.dollars = 88
+    G.GAME.current_round.hands_left = 0
     st.restore(snap)
     check(G.GAME.hands["Five of a Kind"].level == 1, "restore hands level")
     check(G.GAME.pseudorandom.shop == 0.77, "restore pseudorandom stream")
+    check(G.GAME.dollars == 4, "restore dollars (golden ticket leak guard)")
+    check(G.GAME.current_round.hands_left == 3, "restore current_round")
 
     st.apply_seed("BATCHY4PATH")
     check(G.GAME.pseudorandom.seed == "BATCHY4PATH", "apply_seed sets seed")
@@ -41,4 +47,14 @@ return function(T)
     }
     local only_jobs = R.build_jobs({ "light_pair_jolly" }, { only = { "heavy_cryptid_retrigger", "pathological_canvas_chain" } })
     check(#only_jobs == 4, "only= runs two named scenarios with both batch modes")
+
+    check(R.env_dollars_close(4, 4) and R.env_dollars_close(4, 4.0), "env_dollars_close equal")
+    check(not R.env_dollars_close(4, 99), "env_dollars_close detects leak")
+
+    Batchy.bench_scenarios = {
+        canvas = { seed = "x" },
+        leak_note = { bench_skip = true },
+    }
+    local suite_jobs = R.build_jobs({ "canvas", "leak_note" }, {})
+    check(#suite_jobs == 2, "bench_skip scenarios omitted from suite jobs")
 end

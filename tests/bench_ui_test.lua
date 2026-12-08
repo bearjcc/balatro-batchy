@@ -120,10 +120,14 @@ return function(T)
         if n.kind == nil and n.n == nil then for _, c in ipairs(n) do walk(c) end end
     end
     walk(tab)
-    check(#buttons == 8, "eight bench buttons present (got " .. #buttons .. ")")
+    check(#buttons == 10, "bench buttons present (got " .. #buttons .. ")")
     local ids = {}
     for _, b in ipairs(buttons) do ids[b.id] = b.ref_table.scenario end
-    for _, want in ipairs({ "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket", "suite" }) do
+    for _, want in ipairs({
+        "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain",
+        "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket",
+        "held_steel_mime_30", "held_baron_kings_50", "suite",
+    }) do
         check(ids[want] == want, "button wired for " .. want)
     end
     local maxlen = 0

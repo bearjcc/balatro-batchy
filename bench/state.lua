@@ -1,6 +1,12 @@
 -- Snapshot / restore run state so every bench scenario starts from the same baseline.
 local M = {}
 
+-- Blind object is live; scenarios tweak blind.chips each apply. Everything else in G.GAME
+-- that a prior scenario can mutate (dollars from Golden Ticket, round counters, etc.) is restored.
+M.PRESERVE_GAME_KEYS = {
+    blind = true,
+}
+
 function M.deep_copy(value, seen)
     if type(value) ~= "table" then return value end
     seen = seen or {}
@@ -13,16 +19,25 @@ end
 
 function M.capture()
     if not (G and G.GAME) then return nil end
-    local snap = {}
-    if G.GAME.hands then snap.hands = M.deep_copy(G.GAME.hands) end
-    if G.GAME.pseudorandom then snap.pseudorandom = M.deep_copy(G.GAME.pseudorandom) end
+    local snap = { game = {} }
+    for k, v in pairs(G.GAME) do
+        if not M.PRESERVE_GAME_KEYS[k] and type(v) ~= "function" then
+            snap.game[k] = M.deep_copy(v)
+        end
+    end
     return snap
 end
 
 function M.restore(snap)
     if not snap or not (G and G.GAME) then return end
-    if snap.hands then G.GAME.hands = M.deep_copy(snap.hands) end
-    if snap.pseudorandom then G.GAME.pseudorandom = M.deep_copy(snap.pseudorandom) end
+    if snap.game then
+        for k, v in pairs(snap.game) do
+            G.GAME[k] = M.deep_copy(v)
+        end
+    end
+    -- Legacy snapshots (hands / pseudorandom only).
+    if snap.hands and not snap.game then G.GAME.hands = M.deep_copy(snap.hands) end
+    if snap.pseudorandom and not snap.game then G.GAME.pseudorandom = M.deep_copy(snap.pseudorandom) end
 end
 
 -- Re-derive per-stream hashes from the scenario seed (setting .seed alone is not enough).

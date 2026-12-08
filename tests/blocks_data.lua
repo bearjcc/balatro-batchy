@@ -33,6 +33,8 @@ return {
     j_wrathful_joker = { { t = "mult", k = "add", v = 3, key = "mult_mod" } },
     j_gluttenous_joker = { { t = "mult", k = "add", v = 3, key = "mult_mod" } },
     j_smiley = { { t = "mult", k = "add", v = 5, key = "mult_mod" } },
+    j_baron = { { t = "mult", k = "mul", v = 1.5, key = "Xmult_mod" } },
+    j_mime = false,
     j_cavendish = { { t = "mult", k = "mul", v = 3, key = "Xmult_mod" } },
     m_bonus = { { t = "chips", k = "add", v = 30, key = "chips" } },
     m_mult = { { t = "mult", k = "add", v = 4, key = "mult" } },
