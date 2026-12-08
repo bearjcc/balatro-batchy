@@ -22,11 +22,22 @@ Open console: **/** (with DebugPlus). Tab opens the debug menu.
 | `batchy_bench light_pair_jolly` | Light scenario, batching unchanged |
 | `batchy_bench heavy_cryptid_retrigger batch off` | One run, batching off |
 | `batchy_bench heavy_cryptid_retrigger batch on` | Same scenario, batching on |
-| `batchy_bench suite` | Runs all scenarios with batch off then on |
+| `batchy_bench suite` | Full suite: from **shop**, shop-exit jobs first then auto blind; from **blind**, in-blind jobs only |
+| `batchy_bench stress_perkeo_shop_retrigger` | Shop-only: Loopy→Chad→Perkeo chain on `cash_out` (needs shop) |
 | `batchy_bench scaled_loopy on` | Cryptid Loopy at its cap of 40 retriggers over five allowlisted per-card jokers |
 | `batchy_batch status` / `on` / `off` | Toggle batching for A/B |
 
-Run these inside a blind with your hand showing. The scenario (jokers + hand) is built in place, played through the real play flow, and one line per run is appended to `batchy_bench.log`:
+**Where to stand:** In-blind (`SELECTING_HAND`, hand showing) for play scenarios. In the **shop** (`G.STATE == G.STATES.SHOP`) to include `bench_shop_exit` scenarios (e.g. `stress_perkeo_shop_retrigger`). If you start in a blind, shop-only rows are **skipped** in the log with a hint to restart from the shop.
+
+**Shop suite flow (console):**
+
+1. Advance a run to the shop (DebugPlus shop tools or play naturally).
+2. `batchy_bench suite` (or `only=stress_perkeo_shop_retrigger` for a quick check).
+3. Runner applies each shop scenario, calls real `G.FUNCS.cash_out`, waits for events to settle, logs `SHOP_EXIT` lines (`perkeo_triggers`, `consumables_n`, `check=OK|MISMATCH`).
+4. Between off/on pairs it restores the bench-start `G.GAME` snapshot and shop `G.STATE` so the next pass leaves the shop again.
+5. After shop jobs finish it selects the blind and continues the rest of the suite in `SELECTING_HAND`.
+
+In-blind jobs: scenario built in place, real play flow. Log lines appended to `batchy_bench.log`:
 `time | scenario | seed | batch | presentation | min_reps | eval_s | to_score_s | total_s | triggers multi folded folded_triggers ui_suppressed | score log10 | check`.
 `eval_s` is the time inside `evaluate_play`; `to_score_s` is wall time from pressing play until the final score is added to the round; `total_s` is play until the next hand is ready. `triggers` is the number of real card triggers (same with batching on and off). While a bench runs Amulet's "disable scoring animations" is forced on (and restored after) so the A/B measures evaluation, not animation.
 
@@ -34,7 +45,7 @@ Run these inside a blind with your hand showing. The scenario (jokers + hand) is
 
 ### Mod config UI
 
-**Mods > Batchy > Config**: toggle batching and presentation. The config tab has a button per scenario and **Run suite**; it closes the menu and plays the hands. Outside a blind it shows "Not in a blind" in the tab.
+**Mods > Batchy > Config**: toggle batching and presentation. The config tab has a button per scenario and **Run suite**; it closes the menu and plays the hands. Outside a shop or blind it shows the start hint in the tab.
 
 ### Workflow (A/B)
 
@@ -61,6 +72,16 @@ Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. 
 | `held_steel_mime_30` | Held | `BATCHY8STL30` | No | 30 held steel (red seal) + Mime; play one card |
 | `held_steel_mime_50` | Held | `BATCHY9STL50` | No | 50 held steel + Mime (batched held x1.5^n) |
 | `held_baron_kings_50` | Held | `BATCHYABRN50` | No | 50 held Kings + Baron + Mime |
+| `stress_perkeo_shop_retrigger` | Shop | `BATCHYPERKSH` | Yes | **Shop only.** Slots: `j_cry_loopy` (1), `j_cry_chad` (2), `j_perkeo` (3). Loopy `retrigger=25`, Chad `retriggers=25` (Chad only retriggers slot 1). Nested `retrigger_joker_check` → hundreds of Perkeo `ending_shop` fires; log `perkeo_triggers` off vs on must match |
+| `stress_perkeo_neg_planets` | Stress | `BATCHYPERKEO` | Yes | 1000 negative `c_mercury`, Perkeo + Constellation |
+| `prob_boredom_retrigger` | RNG | `BATCHYBORED` | Yes | `j_cry_boredom` (never folded) |
+| `prob_spectrogram_echo` | Retrigger | `BATCHYSPEC` | Yes | `m_cry_echo` + Spectrogram |
+| `state_lebaron_james` | State | `BATCHYLEBRN` | Yes | Hand size from played Kings |
+| `state_clockwork_steel` | State | `BATCHYCLOCK` | Yes | Clockwork + held steel |
+| `play_thirty_hack_red` | Large play | `BATCHY30PLY` | Yes | 30 cards highlighted |
+| `play_whole_deck_52` | Large play | `BATCHY52WD` | Yes | 52-card `cry_WholeDeck` hand |
+
+Unless `no_suite_chad` is set, Cryptid runs inject `j_cry_chad` at slot 2 with `extra.retriggers = 25` (Oil Lamp cap equivalent). Post-hand `FINGERPRINT end` hashes are compared; `STATE_MISMATCH` if batch on differs from off.
 
 Held gold + blue seal end-of-round payouts are documented as `held_gold_blue_eor_note` (`bench_skip`); not measured during `evaluate_play`.
 

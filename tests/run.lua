@@ -121,6 +121,7 @@ local batch_tests = loadfile(root .. "tests/batch_test.lua")
 batch_tests()(T)
 loadfile(root .. "tests/bench_state_test.lua")()(T)
 loadfile(root .. "tests/bench_runner_test.lua")()(T)
+loadfile(root .. "tests/bench_shop_test.lua")()(T)
 loadfile(root .. "tests/bench_ui_test.lua")()(T)
 
 io.write(string.format("Tests: %d passed, %d failed\n", passed, failed))

@@ -105,7 +105,7 @@ function SMODS.current_mod.config_tab()
             text_row("summary: one 'xN' pop per batched block"),
             text_row("full: vanilla animations (no batching)"),
             { n = G.UIT.R, config = { align = "cm", minh = 0.12 }, nodes = {} },
-            text_row("Bench (play a blind first, hand showing):", 0.3),
+            text_row("Bench from shop or in-blind (hand showing):", 0.28),
             button_row(bench_button("Light", "light_pair_jolly"), bench_button("Medium", "medium_hack_red"), bench_button("Heavy", "heavy_cryptid_retrigger")),
             button_row(bench_button("Canvas", "pathological_canvas_chain"), bench_button("Loopy", "scaled_loopy"), bench_button("Nested", "capped_nested_chain")),
             button_row(bench_button("Gold UI", "unfoldable_golden_ticket"), bench_button("Steel 30", "held_steel_mime_30"), bench_button("Baron 50", "held_baron_kings_50")),

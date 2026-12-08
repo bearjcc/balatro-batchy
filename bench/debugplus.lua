@@ -9,7 +9,7 @@ local function try_register()
     dp.addCommand({
         name = "batchy_bench",
         shortDesc = "Run a Batchy bench scenario",
-        desc = "Usage: batchy_bench <scenario> [trace] [on|off|batch=on|batch=off]\nScenarios: batchy_bench list. Stop: batchy_bench stop\nSuite: batchy_bench suite [control] [trace] [order=on_first] [only=a,b] [skip=a,b] [on|off]\nList: batchy_bench list\nMust be in a blind with your hand showing.",
+        desc = "Usage: batchy_bench <scenario> [trace] [on|off|batch=on|batch=off]\nScenarios: batchy_bench list. Stop: batchy_bench stop\nSuite: batchy_bench suite [control] [trace] [order=on_first] [only=a,b] [skip=a,b] [on|off]\nList: batchy_bench list\nStart in a blind (hand showing) or in the shop (shop-exit jobs first, then auto blind).",
         exec = function(args)
             if args[1] == "list" then return runner.list(), "INFO" end
             if args[1] == "stop" then return runner.stop() end
