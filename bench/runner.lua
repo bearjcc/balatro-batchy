@@ -8,7 +8,7 @@ M.suite_names = {
     "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain",
     "scaled_loopy", "capped_nested_chain", "unfoldable_golden_ticket",
     "held_steel_mime_30", "held_steel_mime_50", "held_baron_kings_50",
-    "stress_perkeo_neg_planets", "prob_boredom_retrigger", "prob_spectrogram_echo",
+    "stress_perkeo_shop_retrigger", "stress_perkeo_neg_planets", "prob_boredom_retrigger", "prob_spectrogram_echo",
     "state_lebaron_james", "state_clockwork_steel", "play_thirty_hack_red", "play_whole_deck_52",
 }
 
@@ -19,6 +19,8 @@ M.CRYPTID_CHAD_RETRIGGERS = 25
 
 local WAIT_READY_S = 60
 local WAIT_PLAY_S = 120
+local WAIT_SHOP_S = 120
+local WAIT_NAVIGATE_S = 120
 local SETTLE_DEBOUNCE_S = 0.15
 
 local function now()
@@ -64,6 +66,26 @@ local function load_bench_fingerprint()
     return nil
 end
 local bench_fingerprint = load_bench_fingerprint()
+
+local function load_bench_module(rel)
+    local tried = {}
+    local function go(base)
+        if not base or tried[base] then return end
+        tried[base] = true
+        local f = loadfile(base .. rel)
+        if f then return f() end
+    end
+    if Batchy and Batchy.path then
+        local m = go(Batchy.path)
+        if m then return m end
+    end
+    local f = loadfile(rel:gsub("^batchy/", ""))
+    if f then return f() end
+    return nil
+end
+
+local bench_shop = load_bench_module("bench/shop.lua") or {}
+local bench_counters = load_bench_module("bench/counters.lua") or {}
 
 function M.log_fingerprint(label)
     if not bench_fingerprint then return end
@@ -136,6 +158,10 @@ function M.bench_log_path()
 end
 
 -- true, or false + a message fit for showing on screen
+function M.is_shop_scenario(sc)
+    return sc and sc.bench_shop_exit == true
+end
+
 function M.in_blind()
     if not (G and G.STAGE == G.STAGES.RUN and G.GAME and G.GAME.blind and G.hand and G.jokers) then
         return false, "Not in a run. Start a run and enter a blind first."
@@ -147,6 +173,23 @@ function M.in_blind()
         return false, "Not in a blind. Enter a blind and wait for your hand."
     end
     return true
+end
+
+function M.start_context()
+    if bench_shop.in_shop and bench_shop.in_shop() then return "shop" end
+    if M.in_blind() then return "blind" end
+    return nil
+end
+
+function M.can_start()
+    local ctx = M.start_context()
+    if ctx == "shop" then
+        return true, nil, ctx
+    end
+    if ctx == "blind" then
+        return true, nil, ctx
+    end
+    return false, "Start bench from the shop (shop-exit scenarios) or in a blind with your hand showing.", nil
 end
 
 -- On-screen message. The status line in the config tab is the main channel; this covers the
@@ -317,12 +360,15 @@ function M.apply_scenario(sc)
     local bad = M.validate(sc)
     if #bad > 0 then return false, "unknown keys: " .. table.concat(bad, ", ") end
     if M.state and M.state.baseline then bench_state.restore(M.state.baseline) end
+    if M.state and M.state.shop_frame and bench_shop.restore_run_frame then
+        bench_shop.restore_run_frame(M.state.shop_frame)
+    end
     bench_state.apply_seed(sc and sc.seed)
     bench_state.clear_run_areas()
     M.ensure_suite_chad(sc)
     -- keep the blind unwinnable and hands/discards plentiful so the bench never ends the round
     G.GAME.chips = big(0)
-    G.GAME.blind.chips = unbeatable()
+    if G.GAME.blind then G.GAME.blind.chips = unbeatable() end
     G.GAME.current_round.hands_left = 99
     G.GAME.current_round.discards_left = 99
     local full_deck_n = sc.hand_full_deck and 52 or 0
@@ -438,6 +484,7 @@ local function finish(state, msg)
     if state.restore_anims ~= nil and _G.Talisman and Talisman.config_file then
         Talisman.config_file.disable_anims = state.restore_anims
     end
+    if bench_counters.uninstall then bench_counters.uninstall() end
     if Batchy then
         Batchy._bench_active = nil
         Batchy._bench_log_fp = nil
@@ -576,9 +623,181 @@ local function check_pair(s, job, score)
     return "MISMATCH"
 end
 
+local function read_shop_metrics()
+    local c = bench_counters.read and bench_counters.read() or {}
+    return {
+        perkeo_triggers = c.perkeo_triggers or 0,
+        perkeo_retrigger_checks = c.perkeo_retrigger_checks or 0,
+        consumables_n = bench_shop.consumables_count and bench_shop.consumables_count() or 0,
+    }
+end
+M.read_shop_metrics = read_shop_metrics
+
+local function shop_metrics_match(a, b)
+    if a.perkeo_triggers ~= b.perkeo_triggers then return false end
+    if a.consumables_n ~= b.consumables_n then return false end
+    return true
+end
+
+local function check_pair_shop(s, job, met)
+    s.shop_metrics = s.shop_metrics or {}
+    s.scenario_env = s.scenario_env or {}
+    s.state_fp = s.state_fp or {}
+    if job.control_pass then return "control-n/a-shop" end
+    if not job.batch then
+        s.shop_metrics[job.name] = met
+        s.scenario_env[job.name] = s.start_dollars
+        if s.end_state_hash then s.state_fp[job.name] = s.end_state_hash end
+        return "n/a"
+    end
+    local ref = s.shop_metrics[job.name]
+    if ref == nil then return "no-reference" end
+    local env_ref = s.scenario_env[job.name]
+    if env_ref ~= nil and not env_dollars_close(env_ref, s.start_dollars) then
+        s.mismatches = (s.mismatches or 0) + 1
+        local msg = string.format(
+            "ENV_MISMATCH %s (shop): vanilla_start_dollars=%s batched_start_dollars=%s perkeo_vanilla=%d perkeo_batched=%d",
+            job.name, tostring(env_ref), tostring(s.start_dollars), ref.perkeo_triggers, met.perkeo_triggers)
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "ENV_MISMATCH"
+    end
+    local fp_ref = s.state_fp[job.name]
+    if fp_ref and s.end_state_hash and fp_ref ~= s.end_state_hash then
+        s.state_mismatches = (s.state_mismatches or 0) + 1
+        local msg = string.format("STATE_MISMATCH %s (shop): vanilla_fp=%s batched_fp=%s", job.name, tostring(fp_ref), tostring(s.end_state_hash))
+        if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+        log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+        return "STATE_MISMATCH"
+    end
+    if shop_metrics_match(ref, met) then return "OK" end
+    s.mismatches = (s.mismatches or 0) + 1
+    local msg = string.format(
+        "MISMATCH %s (shop): vanilla perkeo=%d cons=%d | batched perkeo=%d cons=%d",
+        job.name, ref.perkeo_triggers, ref.consumables_n, met.perkeo_triggers, met.consumables_n)
+    if type(sendErrorMessage) == "function" then sendErrorMessage(msg, "Batchy") else info(msg) end
+    log_line("!!!!!!!! " .. msg .. " !!!!!!!!")
+    return "MISMATCH"
+end
+
+local function job_is_shop(job)
+    return job and job.sc and M.is_shop_scenario(job.sc)
+end
+
+local function prepare_for_next_shop_job(s)
+    if s.baseline then bench_state.restore(s.baseline) end
+    if s.shop_frame and bench_shop.restore_run_frame then bench_shop.restore_run_frame(s.shop_frame) end
+end
+
 local function step()
     local s = M.state
     if not s then return true end
+
+    if s.phase == "shop_ready" then
+        if G.STATE ~= G.STATES.SHOP then
+            if now() - s.phase_t > WAIT_SHOP_S then return timeout_abort(s, "shop_ready_state") end
+            return false
+        end
+        local settled_ready, aborted = wait_settled(s, WAIT_SHOP_S)
+        if aborted or not M.state then return true end
+        if not settled_ready then return false end
+        local job = s.jobs[s.i]
+        if not job then
+            finish(s, "Bench done. See batchy_bench.log")
+            return true
+        end
+        prepare_for_next_shop_job(s)
+        s.settle_since = nil
+        Batchy.config.enable_batching = job.batch
+        Batchy._bench_trace = s.trace
+        Batchy._trace_lines = nil
+        local ok, err = M.apply_scenario(job.sc)
+        if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
+        if bench_counters.reset then bench_counters.reset() end
+        if bench_counters.install then bench_counters.install() end
+        s.start_dollars = G.GAME and G.GAME.dollars
+        s.t0 = now()
+        s.shop_limit_s = job.sc.shop_timeout_s or WAIT_SHOP_S
+        local batch_lbl = tostring(job.batch)
+        local status = string.format("Shop exit %s (batch %s) %d/%d", job.name, batch_lbl, s.i, #s.jobs)
+        Batchy.ui.status = status
+        log_line(string.format("START shop-exit scenario=%s | batch=%s | start_dollars=%s | run %d/%d",
+            job.name, batch_lbl, tostring(s.start_dollars), s.i, #s.jobs))
+        if job.sc.bench_perkeo_chain then
+            log_line(string.format("PERKEO_CHAIN %s | slots=Loopy,Chad,Perkeo | loopy_retrigger=%s chad_retriggers=%s",
+                job.name,
+                tostring(job.sc.joker_vars and job.sc.joker_vars.j_cry_loopy and job.sc.joker_vars.j_cry_loopy.extra and job.sc.joker_vars.j_cry_loopy.extra.retrigger),
+                tostring(job.sc.joker_vars and job.sc.joker_vars.j_cry_chad and job.sc.joker_vars.j_cry_chad.extra and job.sc.joker_vars.j_cry_chad.extra.retriggers)))
+        end
+        Batchy._bench_active = true
+        Batchy._bench_scenario = job.name
+        Batchy._bench_batch = job.batch
+        Batchy._bench_log_fp = M.log_fingerprint
+        M.log_fingerprint("FINGERPRINT start scenario=" .. job.name .. " batch=" .. batch_lbl)
+        M.notify(status)
+        if not (bench_shop.trigger_shop_exit and bench_shop.trigger_shop_exit()) then
+            finish(s, "Bench failed: could not trigger shop exit (cash_out).")
+            return true
+        end
+        s.phase, s.phase_t, s.settle_since = "shop_exit_wait", now(), nil
+        return false
+    elseif s.phase == "shop_exit_wait" then
+        local left_shop = G.STATE ~= G.STATES.SHOP
+        local settled = left_shop and scoring_settled()
+        if settled then
+            s.settle_since = s.settle_since or now()
+            if now() - s.settle_since < SETTLE_DEBOUNCE_S then return false end
+            local job = s.jobs[s.i]
+            local met = read_shop_metrics()
+            s.end_state_hash = M.current_state_hash()
+            if s.end_state_hash then
+                M.log_fingerprint("FINGERPRINT end scenario=" .. job.name .. " batch=" .. tostring(job.batch))
+            end
+            local verdict = check_pair_shop(s, job, met)
+            local line = string.format(
+                "%s | SHOP_EXIT | scenario=%s | seed=%s | batch=%s | perkeo_triggers=%d | perkeo_retrigger_checks=%d | consumables_n=%d | total_s=%.2f | check=%s",
+                os.date("%Y-%m-%dT%H:%M:%S"), job.name, job.sc.seed or "?", tostring(job.batch),
+                met.perkeo_triggers, met.perkeo_retrigger_checks, met.consumables_n, now() - s.t0, verdict)
+            log_line(line)
+            s.results[#s.results + 1] = { job = job, shop = met, total = now() - s.t0 }
+            s.i = s.i + 1
+            local next_job = s.jobs[s.i]
+            if job_is_shop(next_job) then
+                s.phase, s.phase_t, s.settle_since = "shop_ready", now(), nil
+            elseif s.need_navigate_blind then
+                s.phase, s.phase_t, s.settle_since = "navigate_blind", now(), nil
+            else
+                s.phase, s.phase_t, s.settle_since = "ready", now(), nil
+            end
+        elseif now() - s.phase_t > (s.shop_limit_s or WAIT_SHOP_S) then
+            return timeout_abort(s, "shop_exit", string.format("state=%s perkeo=%d", tostring(G.STATE), read_shop_metrics().perkeo_triggers))
+        else
+            s.settle_since = nil
+        end
+        return false
+    elseif s.phase == "navigate_blind" then
+        if G.STATES and G.STATE == G.STATES.BLIND_SELECT then
+            bench_shop.try_enter_blind()
+        end
+        local in_blind = false
+        if G.STATES and G.STATE == G.STATES.SELECTING_HAND and G.GAME and G.GAME.blind and G.GAME.blind.in_blind ~= false then
+            in_blind = true
+        end
+        if in_blind then
+            local settled_ready, aborted = wait_settled(s, WAIT_NAVIGATE_S)
+            if aborted or not M.state then return true end
+            if settled_ready then
+                s.need_navigate_blind = false
+                s.phase, s.phase_t, s.settle_since = "ready", now(), nil
+                log_line("NAVIGATE entered blind; continuing in-blind suite jobs")
+            end
+            return false
+        end
+        if now() - s.phase_t > WAIT_NAVIGATE_S then
+            return timeout_abort(s, "navigate_blind", "state=" .. tostring(G and G.STATE))
+        end
+        return false
+    end
 
     if s.phase == "ready" then
         if G.STATE ~= G.STATES.SELECTING_HAND then
@@ -730,16 +949,28 @@ end
 function M.build_jobs(names, opts)
     opts = opts or {}
     names = M.resolve_scenario_names(names, opts)
+    local ctx = opts.start_context or "blind"
+    local skipped_shop = {}
+    local skipped_shop_seen = {}
+    local function skip_shop_name(n)
+        if skipped_shop_seen[n] then return end
+        skipped_shop_seen[n] = true
+        skipped_shop[#skipped_shop + 1] = n
+    end
     local jobs = {}
     if opts.control then
         for _, n in ipairs(names) do
             local sc = Batchy.bench_scenarios[n]
             if sc and not sc.bench_skip then
-                jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 1 }
-                jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 2 }
+                if M.is_shop_scenario(sc) and ctx ~= "shop" then
+                    skip_shop_name(n)
+                else
+                    jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 1 }
+                    jobs[#jobs + 1] = { name = n, sc = sc, batch = false, control_pass = 2 }
+                end
             end
         end
-        return jobs, opts.skip or {}
+        return jobs, opts.skip or {}, skipped_shop
     end
     local default_batches = opts.order == "on_first" and { true, false } or { false, true }
     local batches = opts.batch == nil and default_batches or { opts.batch }
@@ -747,11 +978,24 @@ function M.build_jobs(names, opts)
         for _, n in ipairs(names) do
             local sc = Batchy.bench_scenarios[n]
             if sc and not sc.bench_skip then
-                jobs[#jobs + 1] = { name = n, sc = sc, batch = b }
+                if M.is_shop_scenario(sc) and ctx ~= "shop" then
+                    skip_shop_name(n)
+                else
+                    jobs[#jobs + 1] = { name = n, sc = sc, batch = b }
+                end
             end
         end
     end
-    return jobs, opts.skip or {}
+    if ctx == "shop" and #jobs > 0 then
+        local shop_jobs, blind_jobs = {}, {}
+        for _, j in ipairs(jobs) do
+            if M.is_shop_scenario(j.sc) then shop_jobs[#shop_jobs + 1] = j else blind_jobs[#blind_jobs + 1] = j end
+        end
+        jobs = {}
+        for _, j in ipairs(shop_jobs) do jobs[#jobs + 1] = j end
+        for _, j in ipairs(blind_jobs) do jobs[#jobs + 1] = j end
+    end
+    return jobs, opts.skip or {}, skipped_shop
 end
 
 -- names: list of scenario names (suite repeats each with batching off, then on)
@@ -759,8 +1003,9 @@ function M.start(names, opts)
     opts = opts or {}
     Batchy.ui = Batchy.ui or { status = "" }
     if M.state then return false, "Bench already running." end
-    local ok, why = M.in_blind()
+    local ok, why, ctx = M.can_start()
     if not ok then return false, why end
+    opts.start_context = ctx
     local problems = {}
     for _, n in ipairs(names) do
         local a, sc = M.available(n)
@@ -770,19 +1015,41 @@ function M.start(names, opts)
     if #problems > 0 then
         return false, "Bench scenario has unknown keys (nothing was changed): " .. table.concat(problems, "; ")
     end
-    local jobs, skipped = M.build_jobs(names, opts)
-    if #jobs == 0 then return false, "Bench: no runs left (all scenarios skipped?)." end
+    local jobs, skipped, skipped_shop = M.build_jobs(names, opts)
+    if #jobs == 0 then
+        if skipped_shop and #skipped_shop > 0 then
+            return false, "No runnable jobs. Shop-exit scenarios need the shop: start bench while G.STATE is SHOP."
+        end
+        return false, "Bench: no runs left (all scenarios skipped?)."
+    end
+    local first_shop = jobs[1] and M.is_shop_scenario(jobs[1].sc)
+    local need_nav = false
+    if ctx == "shop" then
+        for _, j in ipairs(jobs) do
+            if not M.is_shop_scenario(j.sc) then need_nav = true; break end
+        end
+    end
+    local phase = (ctx == "shop" and first_shop) and "shop_ready" or "ready"
     M.state = {
-        jobs = jobs, i = 1, phase = "ready", phase_t = now(), settle_since = nil,
+        jobs = jobs, i = 1, phase = phase, phase_t = now(), settle_since = nil,
         results = {}, mismatches = 0, nondeterministic = 0,
         restore_batch = Batchy.config.enable_batching,
         baseline = bench_state.capture(),
+        shop_frame = bench_shop.capture_run_frame and bench_shop.capture_run_frame() or nil,
+        need_navigate_blind = need_nav,
+        start_context = ctx,
         trace = opts.trace == true,
     }
     local mode = opts.control and "control" or "ab"
     log_line(string.format("START suite | mode=%s | runs=%d | log=%s", mode, #jobs, M.bench_log_path()))
     if #skipped > 0 then
         log_line("SKIP scenarios | " .. table.concat(skipped, ", "))
+    end
+    if skipped_shop and #skipped_shop > 0 then
+        log_line("SKIP shop-exit scenarios (start bench from shop) | " .. table.concat(skipped_shop, ", "))
+    end
+    if ctx == "shop" then
+        log_line("START context=shop | shop jobs run first via cash_out then auto blind entry")
     end
     if opts.only and #opts.only > 0 then
         log_line("ONLY scenarios | " .. table.concat(opts.only, ", "))
@@ -802,7 +1069,7 @@ end
 -- Config-tab button entry: closes the menu (the game is paused behind it) and starts.
 function M.start_from_ui(which)
     local names = (which == "suite" or which == nil) and M.suite_names or { which }
-    local ok, msg = M.in_blind()
+    local ok, msg = M.can_start()
     if not ok then return false, msg end
     local started, smsg = M.start(names, {})
     if started and G.OVERLAY_MENU and G.FUNCS.exit_overlay_menu then G.FUNCS.exit_overlay_menu() end

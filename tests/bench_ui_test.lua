@@ -138,10 +138,10 @@ return function(T)
     -- buttons outside a run / blind give an on-screen status message
     local btn = G.FUNCS.batchy_bench_btn
     btn({ config = { ref_table = { scenario = "suite" }, id = "suite" } })
-    check(Batchy.ui.status:find("Not in a run"), "not in a run => clear message: " .. tostring(Batchy.ui.status))
+    check(Batchy.ui.status:find("shop") or Batchy.ui.status:find("blind"), "not in run => start hint: " .. tostring(Batchy.ui.status))
     G.STAGE = "run"; G.STATE = G.STATES.HAND_PLAYED
     btn({ config = { ref_table = { scenario = "suite" } } })
-    check(Batchy.ui.status:find("Not in a blind"), "not in a blind => clear message: " .. tostring(Batchy.ui.status))
+    check(Batchy.ui.status:find("blind") or Batchy.ui.status:find("shop"), "not playable => clear message: " .. tostring(Batchy.ui.status))
     check(#events == 0 and Batchy.bench_runner.state == nil, "nothing started when not in a blind")
 
     -- in a blind: single scenario runs batch off then on, and finishes
@@ -170,7 +170,7 @@ return function(T)
     -- console path rejects outside a blind
     G.STATE = G.STATES.HAND_PLAYED
     local msg, lvl = Batchy.bench_runner.run_named("scaled_loopy", {})
-    check(lvl == "ERROR" and msg:find("Not in a blind"), "console run outside blind errors clearly")
+    check(lvl == "ERROR" and msg and (msg:find("hand showing") or msg:find("shop")), "console run outside playable state: " .. tostring(msg))
     -- cryptid-only scenario without Cryptid
     G.STATE = G.STATES.SELECTING_HAND; SMODS.Mods = {}
     msg, lvl = Batchy.bench_runner.run_named("scaled_loopy", {})

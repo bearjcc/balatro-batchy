@@ -180,6 +180,23 @@ return {
         description = "Documented only: held gold + blue seals need an end-of-round bench step (not play scoring).",
         needs_cryptid = false,
     },
+    stress_perkeo_shop_retrigger = {
+        label = "stress_perkeo_shop_retrigger",
+        seed = "BATCHYPERKSH",
+        description = "Shop exit: Loopy (slot 1, retrigger 25) x Chad (slot 2, 25 reps on leftmost) x Perkeo; copies negative consumable. Counts Perkeo ending_shop fires via eval_card.",
+        needs_cryptid = true,
+        bench_shop_exit = true,
+        bench_perkeo_chain = true,
+        no_suite_chad = true,
+        shop_timeout_s = 180,
+        jokers = { "j_cry_loopy", "j_cry_chad", "j_perkeo" },
+        joker_vars = {
+            j_cry_loopy = { extra = { retrigger = 25 } },
+            j_cry_chad = { extra = { retriggers = 25 } },
+        },
+        consumable_generate = { count = 5, key = "c_mercury" },
+        consumable_limit = 50,
+    },
     stress_perkeo_neg_planets = {
         label = "stress_perkeo_neg_planets",
         seed = "BATCHYPERKEO",
