@@ -1,8 +1,8 @@
 #!/usr/bin/env luajit
 local root = "/agent/repos/balatro-fast/"
 if arg and arg[0] and arg[0]:find("/") then
-    root = arg[0]:match("(.*/)") or root
-    root = root:gsub("/tests/$", "/")
+    root = (arg[0]:match("(.*/)") or "./"):gsub("tests/$", "")
+    if root == "" then root = "./" end
 end
 package.path = root .. "?.lua;" .. root .. "?/init.lua;" .. package.path
 
@@ -86,7 +86,7 @@ check(block_fold.extract_ops_from_effects(eff2, card("c_base"), ctx, allow) == n
 
 local eff3 = {
     { jokers = { mult_mod = 4, card = card("j_smiley") } },
-    { jokers = { Xmult_mod = 1.5, card = card("j_mystic") } },
+    { jokers = { Xmult_mod = 1.5, card = card("j_cry_iterum") } },
 }
 local ex3 = block_fold.extract_ops_from_effects(eff3, card("c_base"), ctx, allow)
 if ex3 then
@@ -110,5 +110,15 @@ BalatroFast.batch_install({
     block_fold = block_fold,
 })
 
+local T = {
+    check = check, root = root, load_mod = load_mod, allow = allow, block_fold = block_fold, fold = fold,
+    guards = load_mod("lib/guards.lua"), presentation = load_mod("lib/presentation.lua"),
+    dofile = function(path) return dofile(root .. path) end,
+}
+local batch_tests = loadfile(root .. "tests/batch_test.lua")
+batch_tests()(T)
+loadfile(root .. "tests/bench_ui_test.lua")()(T)
+
 io.write(string.format("Tests: %d passed, %d failed\n", passed, failed))
+os.exit(failed == 0 and 0 or 1)
 os.exit(failed > 0 and 1 or 0)

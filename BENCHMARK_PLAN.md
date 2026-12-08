@@ -23,13 +23,16 @@ Open console: **/** (with DebugPlus). Tab opens the debug menu.
 | `bfast_bench heavy_cryptid_retrigger batch off` | One run, batching off |
 | `bfast_bench heavy_cryptid_retrigger batch on` | Same scenario, batching on |
 | `bfast_bench suite` | Runs all scenarios with batch off then on |
+| `bfast_bench scaled_loopy on` | Cryptid Loopy at its cap of 40 retriggers over five allowlisted per-card jokers |
 | `bfast_batch status` / `on` / `off` | Toggle batching for A/B |
 
-Each line is appended to `balatro_fast_bench.log` with ISO time, scenario id, seed, batch flag, and `score_time_s`.
+Run these inside a blind with your hand showing. The scenario (jokers + hand) is built in place, played through the real play flow, and one line per run is appended to `balatro_fast_bench.log`:
+`time | scenario | seed | batch | presentation | min_reps | eval_s | total_s | folded folded_triggers ui_suppressed | score`.
+`eval_s` is the time inside `evaluate_play`; `total_s` is play-to-ready wall time (includes animations unless Amulet's "disable scoring animations" is on); `score` must match between batch off and on.
 
 ### Mod config UI
 
-**Mods > Balatro Fast > Config**: toggle batching and presentation. Scenario runs are via DebugPlus console (or extend `bench/runner.lua`).
+**Mods > Balatro Fast > Config**: toggle batching and presentation. The config tab has a button per scenario and **Run suite**; it closes the menu and plays the hands. Outside a blind it shows "Not in a blind" in the tab.
 
 ### Workflow (A/B)
 
@@ -50,6 +53,7 @@ Turn **Animations off** (vanilla or Amulet no-anims) for stable CPU comparison. 
 | `medium_hack_red` | Medium | `BFAST2MED` | No | Hack + red seals on 2–5 |
 | `heavy_cryptid_retrigger` | Heavy | `BFAST3HEAVY` | Yes | M Stack, Iterum, Chad, polychrome glass |
 | `pathological_canvas_chain` | Pathological | `BFAST4PATH` | Yes | Canvas, Blueprint, Brainstorm, xmult stack |
+| `scaled_loopy` | Pathological | `BFAST5LOOPY` | Yes | Loopy x40 retriggering 5 per-card jokers on a red-seal/polychrome flush |
 
 Seeds are written into `G.GAME.pseudorandom.seed` when the scenario is applied (deterministic draws where the game respects that field).
 

@@ -15,11 +15,13 @@ local function load_bench(name)
 end
 
 SMODS.current_mod.config = SMODS.current_mod.config or {}
-if SMODS.current_mod.config.enable_batching == nil then SMODS.current_mod.config.enable_batching = true end
-if SMODS.current_mod.config.min_reps_to_batch == nil then SMODS.current_mod.config.min_reps_to_batch = 4 end
-if SMODS.current_mod.config.presentation == nil then SMODS.current_mod.config.presentation = "instant" end
-if SMODS.current_mod.config.skip_per_trigger_ui == nil then SMODS.current_mod.config.skip_per_trigger_ui = true end
-if SMODS.current_mod.config.bench_menu == nil then SMODS.current_mod.config.bench_menu = true end
+local cfg = SMODS.current_mod.config
+if cfg.enable_batching == nil then cfg.enable_batching = true end
+if cfg.min_reps_to_batch == nil then cfg.min_reps_to_batch = 2 end
+if cfg.presentation == nil then cfg.presentation = "instant" end
+if cfg.skip_per_trigger_ui == nil then cfg.skip_per_trigger_ui = true end
+if cfg.bench_menu == nil then cfg.bench_menu = true end
+if cfg.log_hands == nil then cfg.log_hands = true end
 
 BalatroFast.config = SMODS.current_mod.config
 
@@ -52,46 +54,82 @@ if BalatroFast.config.bench_menu then
     dp.register()
 end
 
+BalatroFast.ui = BalatroFast.ui or { status = "" }
+
+local PRESENTATIONS = { "instant", "summary", "full" }
+local MIN_REPS_OPTIONS = { "2", "3", "4", "6", "8", "16", "32" }
+
+local function text_row(text, scale, colour)
+    return { n = G.UIT.R, config = { align = "cm", padding = 0.02 }, nodes = {
+        { n = G.UIT.T, config = { text = text, scale = scale or 0.28, colour = colour or G.C.UI.TEXT_LIGHT } },
+    } }
+end
+
+local function bench_button(label, which, colour)
+    return UIBox_button({
+        col = true, label = { label }, button = "balatro_fast_bench_btn",
+        id = which, ref_table = { scenario = which },
+        minw = 2.6, minh = 0.5, scale = 0.32, colour = colour or G.C.BLUE, padding = 0.04,
+    })
+end
+
+local function button_row(a, b)
+    return { n = G.UIT.R, config = { align = "cm", padding = 0.04 }, nodes = { a, b } }
+end
+
+-- Kept narrow on purpose: everything sits in one column <= ~6.5 units wide so the modal fits
+-- a 1024-px-wide window. Help text is split into short rows (UI text nodes do not wrap).
 function SMODS.current_mod.config_tab()
-    local nodes = {
-        create_toggle({
-            label = "Enable retrigger batching",
-            ref_table = BalatroFast.config,
-            ref_value = "enable_batching",
-        }),
-        create_toggle({
-            label = "Skip per-trigger UI (instant totals)",
-            ref_table = BalatroFast.config,
-            ref_value = "skip_per_trigger_ui",
-        }),
-        create_option_cycle({
-            label = "Presentation",
-            options = { "instant", "summary", "full" },
-            opt_callback = "balatro_fast_set_presentation",
-            current_option = ({ instant = 1, summary = 2, full = 3 })[BalatroFast.config.presentation] or 1,
-        }),
-        create_slider({
-            label = "Min repetitions to batch",
-            ref_table = BalatroFast.config,
-            ref_value = "min_reps_to_batch",
-            min = 2,
-            max = 32,
-            step = 1,
-        }),
-        { n = G.UIT.T, config = { text = "Bench: console bfast_bench list (needs DebugPlus) or use buttons below.", scale = 0.35, colour = G.C.UI.TEXT_LIGHT } },
-    }
-    nodes[#nodes + 1] = { n = G.UIT.T, config = { text = "Bench scenarios: see BENCHMARK_PLAN.md (DebugPlus: bfast_bench).", scale = 0.35, colour = G.C.UI.TEXT_LIGHT } }
-    return { n = G.UIT.ROOT, config = { align = "cm", padding = 0.05 }, nodes = nodes }
+    local cur_min = 1
+    for i, v in ipairs(MIN_REPS_OPTIONS) do
+        if v == tostring(BalatroFast.config.min_reps_to_batch) then cur_min = i end
+    end
+    local cur_pres = 1
+    for i, v in ipairs(PRESENTATIONS) do
+        if v == BalatroFast.config.presentation then cur_pres = i end
+    end
+    return { n = G.UIT.ROOT, config = { align = "cm", padding = 0.05, colour = G.C.CLEAR }, nodes = {
+        { n = G.UIT.C, config = { align = "cm", padding = 0.03 }, nodes = {
+            create_toggle({ label = "Batch retriggers", ref_table = BalatroFast.config, ref_value = "enable_batching", w = 3, label_scale = 0.35 }),
+            create_toggle({ label = "Skip per-trigger UI", ref_table = BalatroFast.config, ref_value = "skip_per_trigger_ui", w = 3, label_scale = 0.35 }),
+            create_option_cycle({
+                label = "Presentation", options = PRESENTATIONS, opt_callback = "balatro_fast_set_presentation",
+                current_option = cur_pres, w = 3, scale = 0.7,
+            }),
+            create_option_cycle({
+                label = "Min triggers to batch", options = MIN_REPS_OPTIONS, opt_callback = "balatro_fast_set_min_reps",
+                current_option = cur_min, w = 1.6, scale = 0.7,
+            }),
+            text_row("instant: no per-trigger UI for batched blocks"),
+            text_row("summary: one 'xN' pop per batched block"),
+            text_row("full: vanilla animations (no batching)"),
+            { n = G.UIT.R, config = { align = "cm", minh = 0.12 }, nodes = {} },
+            text_row("Bench (play a blind first, hand showing):", 0.3),
+            button_row(bench_button("Light", "light_pair_jolly"), bench_button("Medium", "medium_hack_red")),
+            button_row(bench_button("Heavy", "heavy_cryptid_retrigger"), bench_button("Canvas", "pathological_canvas_chain")),
+            button_row(bench_button("Scaled Loopy", "scaled_loopy"), bench_button("Run suite", "suite", G.C.GREEN)),
+            { n = G.UIT.R, config = { align = "cm", padding = 0.03 }, nodes = {
+                { n = G.UIT.T, config = { ref_table = BalatroFast.ui, ref_value = "status", scale = 0.28, colour = G.C.UI.TEXT_LIGHT } },
+            } },
+            text_row("Results: balatro_fast_bench.log (save dir)", 0.24),
+            text_row("Console (DebugPlus): bfast_bench list", 0.24),
+        } },
+    } }
 end
 
 G.FUNCS.balatro_fast_set_presentation = function(e)
-    local opts = { "instant", "summary", "full" }
-    BalatroFast.config.presentation = opts[e.to_key] or "instant"
+    BalatroFast.config.presentation = PRESENTATIONS[e.to_key] or "instant"
 end
 
+G.FUNCS.balatro_fast_set_min_reps = function(e)
+    BalatroFast.config.min_reps_to_batch = tonumber(MIN_REPS_OPTIONS[e.to_key]) or 2
+end
+
+-- Bench buttons: scenario name (or "suite") arrives via the button's id / ref_table.
 G.FUNCS.balatro_fast_bench_btn = function(e)
-    local id = e.config and e.config.id
-    if id and BalatroFast.bench_runner then
-        BalatroFast.bench_runner.run_named(id, { instant_ui = true })
-    end
+    local cfgnode = e and e.config or {}
+    local which = (cfgnode.ref_table and cfgnode.ref_table.scenario) or cfgnode.id
+    local ok, msg = BalatroFast.bench_runner.start_from_ui(which)
+    BalatroFast.ui.status = msg or ""
+    if not ok then BalatroFast.bench_runner.notify(msg) end
 end

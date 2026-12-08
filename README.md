@@ -30,12 +30,26 @@ Summary:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Enable retrigger batching | on | Master toggle |
-| Min repetitions to batch | 4 | Avoid batching tiny rep counts |
-| Presentation | instant | instant / summary / full UI |
-| Skip per-trigger UI | on | Uses `SMODS.no_resolve` during batched apply |
+| Batch retriggers | on | Master toggle |
+| Min triggers to batch | 2 | A card block is folded when it triggers at least this many times (base trigger + retriggers) |
+| Presentation | instant | `instant`: batched blocks emit no per-trigger UI, one hand-text update. `summary`: plus one "xN" pop per batched block. `full`: no batching at all, vanilla animations |
+| Skip per-trigger UI | on | Multi-trigger blocks that could **not** be folded (e.g. a non-allowlisted joker) keep running trigger by trigger, but their per-trigger messages and hand-text updates are silenced (one merged update at the end). Applies only to blocks with at least "min triggers" triggers, whatever the game's own animation setting is |
+
+Amulet's "disable scoring animations" is independent: it makes everything instant but still evaluates every trigger. Batchy's folding removes the evaluations as well.
+
+## Is batching working? (per-hand log line)
+
+After every hand, one line goes to the Lovely log (`%APPDATA%\Balatro\Mods\lovely\log`):
+
+```
+hand: scored_cards=5 multi_trigger=5 fold_candidates=5 folded=5 (triggers folded=10) ui_suppressed=0 | batching=true presentation=instant min_reps=2 | eval=0.0123s | not folded: none
+```
+
+`multi_trigger` = card blocks that triggered more than once, `folded` = how many of them were folded, `not folded` = the reasons the rest were not (for example `not allowlisted: j_ceremonial x2`).
 
 ## Bench
+
+Config tab (Mods > Balatro Fast > Config) has buttons for each scenario and the suite; they need a blind with your hand showing and close the menu before playing. Console (DebugPlus) below does the same.
 
 See [BENCHMARK_PLAN.md](BENCHMARK_PLAN.md). Quick start (DebugPlus):
 
@@ -53,10 +67,10 @@ bfast_bench suite
 Reference clones live in `sources/` (gitignored): Steamodded, Cryptid, Amulet, vanilla dump, DebugPlus.
 
 ```
-luajit tests/run.lua
+luajit /abs/path/to/tests/run.lua   # needs an absolute path; exits non-zero on failure
 ```
 
-(205 tests: per-allowlist block fold vs unfold, mixed +/×, ^, extract + non-allowlisted guard.)
+(334 tests: fold maths, allowlist key validation against the real game, effect extraction rules, batched-vs-vanilla score_card equivalence on a stub of Steamodded 26.1002.0, config tab and bench state machine.)
 
 Research uploads mirrored in `docs/research/` (catalogue + schema notes).
 

@@ -1,8 +1,22 @@
+-- Bench runner. Builds a named scenario in the current blind (jokers + hand), plays it through
+-- the game's real play flow, and logs end-to-end time, evaluate_play time, fold stats and the
+-- resulting score for batching on vs off.
 local M = {}
 
 local LOG_FILE = "balatro_fast_bench.log"
+M.suite_names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy" }
+
+local function now()
+    if love and love.timer and love.timer.getTime then return love.timer.getTime() end
+    return os.clock()
+end
+
+local function info(msg)
+    if type(sendInfoMessage) == "function" then sendInfoMessage(msg, "BalatroFast") else print(msg) end
+end
 
 local function log_line(s)
+    info("bench: " .. s)
     if not love or not love.filesystem then
         print(s)
         return
@@ -21,140 +35,217 @@ function M.bench_log_path()
     return LOG_FILE
 end
 
-local function find_center(key)
-    if G and G.P_CENTERS and G.P_CENTERS[key] then return G.P_CENTERS[key] end
-    return nil
+-- true, or false + a message fit for showing on screen
+function M.in_blind()
+    if not (G and G.STAGE == G.STAGES.RUN and G.GAME and G.GAME.blind and G.hand and G.jokers) then
+        return false, "Not in a run. Start a run and enter a blind first."
+    end
+    if G.STATE ~= G.STATES.SELECTING_HAND then
+        return false, "Not in a blind. Enter a blind and wait for your hand."
+    end
+    if G.GAME.blind.in_blind == false then
+        return false, "Not in a blind. Enter a blind and wait for your hand."
+    end
+    return true
 end
 
-local function spawn_joker(key, vars)
-    if not G or not G.jokers then return nil, "no joker area" end
-    local center = find_center(key)
-    if not center then return nil, "unknown key " .. key end
-    local card = SMODS.create_card({ key = key, area = G.jokers, skip_materialize = true, discover = false, bypass_discovery_center = true, bypass_discovery_ui = true, bypass_back = true })
-    if vars then
-        for k, v in pairs(vars) do
-            if card.ability and card.ability.extra then
-                card.ability.extra[k] = v
-            end
-        end
+-- On-screen message. The status line in the config tab is the main channel; this covers the
+-- case where the overlay menu is closed.
+function M.notify(msg)
+    info(msg)
+    if type(attention_text) == "function" and G and G.play then
+        pcall(attention_text, { text = msg, scale = 0.6, hold = 3, align = "cm", offset = { x = 0, y = -2.5 }, major = G.play })
     end
-    card:add_to_deck()
-    G.jokers:emplace(card)
-    return card
 end
 
-local function card_from_spec(spec)
-    local rank, suit = spec.rank, spec.suit
-    local center = nil
-    for _, c in pairs(G.P_CARDS) do
-        if c.value == rank and c.suit == suit then center = c break end
-    end
-    if not center then return nil end
-    local card = Card(G.hand.T.x, G.hand.T.y, G.CARD_W, G.CARD_H, center, G.P_CENTERS.c_base)
-    if spec.enhancement and G.P_CENTERS[spec.enhancement] then
-        card:set_ability(G.P_CENTERS[spec.enhancement])
-    end
-    if spec.edition and G.P_CENTERS[spec.edition] then
-        card:set_edition({ [spec.edition:sub(3)] = true }, true, true)
-    end
-    if spec.seal == "Red" and card.set_seal then
-        card:set_seal("Red", true)
-    end
-    return card
+local function big(n)
+    if type(to_big) == "function" then return to_big(n) end
+    return n
 end
 
-function M.clear_run_areas()
+local function clear_run_areas()
+    if G.hand then G.hand.highlighted = {} end
     if G.jokers and G.jokers.cards then
-        for i = #G.jokers.cards, 1, -1 do G.jokers.cards[i]:remove() end
+        for i = #G.jokers.cards, 1, -1 do
+            local c = G.jokers.cards[i]
+            if c.remove_from_deck then c:remove_from_deck() end
+            c:remove()
+        end
     end
     if G.hand and G.hand.cards then
         for i = #G.hand.cards, 1, -1 do G.hand.cards[i]:remove() end
     end
 end
 
-function M.apply_scenario(sc)
-    M.clear_run_areas()
-    if sc.seed and G and G.GAME then
-        G.GAME.pseudorandom.seed = sc.seed
+local function spawn_joker(key, extra)
+    local center = G.P_CENTERS[key]
+    if not center then return nil, "unknown joker key " .. key end
+    local card = SMODS.create_card({ key = key, area = G.jokers, skip_materialize = true, no_edition = true })
+    if not card then return nil, "could not create " .. key end
+    if extra and card.ability and type(card.ability.extra) == "table" then
+        for k, v in pairs(extra) do card.ability.extra[k] = v end
     end
+    card:add_to_deck()
+    G.jokers:emplace(card)
+    return card
+end
+
+local function spawn_playing_card(spec)
+    local front = G.P_CARDS[spec.suit .. "_" .. spec.rank]
+    if not front then return nil, "no such card " .. tostring(spec.suit) .. "_" .. tostring(spec.rank) end
+    local center = (spec.enhancement and G.P_CENTERS[spec.enhancement]) or G.P_CENTERS.c_base
+    local card = create_playing_card({ front = front, center = center }, G.hand, true, true)
+    if spec.edition then card:set_edition(spec.edition, true, true) end
+    if spec.seal then card:set_seal(spec.seal, true, true) end
+    return card
+end
+
+-- Build the scenario in the current blind and make the played cards highlighted.
+function M.apply_scenario(sc)
+    clear_run_areas()
+    if sc.seed and G.GAME.pseudorandom then G.GAME.pseudorandom.seed = sc.seed end
+    -- keep the blind unwinnable and hands/discards plentiful so the bench never ends the round
+    G.GAME.chips = big(0)
+    G.GAME.blind.chips = big(1e300)
+    G.GAME.current_round.hands_left = 99
+    G.GAME.current_round.discards_left = 99
+    local need = #(sc.jokers or {}) + 1
+    if G.jokers.config.card_limit < need then G.jokers.config.card_limit = need end
+    if G.hand.config.card_limit < #(sc.hand or {}) then G.hand.config.card_limit = #sc.hand end
+
     for _, key in ipairs(sc.jokers or {}) do
         local vars = sc.joker_vars and sc.joker_vars[key]
-        local extra = vars and vars.extra
-        local c, err = spawn_joker(key, extra)
+        local c, err = spawn_joker(key, vars and vars.extra)
         if not c then return false, err end
     end
     for _, spec in ipairs(sc.hand or {}) do
-        local c = card_from_spec(spec)
-        if c then
-            c:add_to_deck()
-            G.hand:emplace(c)
-        end
+        local c, err = spawn_playing_card(spec)
+        if not c then return false, err end
+    end
+    for _, idx in ipairs(sc.played_indices or { 1, 2 }) do
+        local c = G.hand.cards[idx]
+        if c then G.hand:add_to_highlighted(c, true) end
     end
     return true
 end
 
-function M.play_scenario_hand(sc)
-    if not G or G.STATE ~= G.STATES.HAND_PLAYED and G.STATE ~= G.STATES.SELECTING_HAND then
-        return nil, "start a run and select a blind first (DebugPlus: new run, or load save)"
+function M.available(name)
+    local sc = BalatroFast.bench_scenarios[name]
+    if not sc then return false, "Unknown scenario: " .. tostring(name) end
+    if sc.needs_cryptid and not (SMODS.Mods and SMODS.Mods.Cryptid) then
+        return false, name .. " needs Cryptid."
     end
-    local ok, err = M.apply_scenario(sc)
-    if not ok then return nil, err end
-
-    local to_play = {}
-    for _, idx in ipairs(sc.played_indices or { 1, 2 }) do
-        if G.hand.cards[idx] then to_play[#to_play + 1] = G.hand.cards[idx] end
-    end
-    for _, c in ipairs(to_play) do
-        c.highlighted = true
-    end
-
-    local t0 = love.timer.getTime()
-    G.FUNCS.evaluate_play()
-    local t1 = love.timer.getTime()
-    return { seconds = t1 - t0, batching = BalatroFast.config.enable_batching }
+    return true, sc
 end
 
-function M.run_named(name, opts)
+local function finish(state, msg)
+    BalatroFast.config.enable_batching = state.restore_batch
+    BalatroFast.ui = BalatroFast.ui or {}
+    BalatroFast.ui.status = msg
+    M.state = nil
+    M.notify(msg)
+end
+
+local function fmt_chips(v)
+    if v == nil then return "?" end
+    return tostring(v)
+end
+
+local function step()
+    local s = M.state
+    if not s then return true end
+
+    if s.phase == "ready" then
+        if G.STATE ~= G.STATES.SELECTING_HAND then
+            if now() - s.phase_t > 60 then finish(s, "Bench aborted: hand never became ready.") return true end
+            return false
+        end
+        local job = s.jobs[s.i]
+        if not job then
+            finish(s, "Bench done. See balatro_fast_bench.log")
+            return true
+        end
+        BalatroFast.config.enable_batching = job.batch
+        local ok, err = M.apply_scenario(job.sc)
+        if not ok then finish(s, "Bench failed: " .. tostring(err)) return true end
+        s.seq0 = BalatroFast.hand_seq or 0
+        s.t0 = now()
+        s.phase, s.phase_t = "playing", now()
+        BalatroFast.ui.status = string.format("Running %s (batch %s) %d/%d", job.name, job.batch and "on" or "off", s.i, #s.jobs)
+        G.FUNCS.play_cards_from_highlighted()
+        return false
+    elseif s.phase == "playing" then
+        local last = BalatroFast.last_hand
+        local scored = last and last.seq > s.seq0
+        if scored and G.STATE == G.STATES.SELECTING_HAND then
+            local job = s.jobs[s.i]
+            local line = string.format(
+                "%s | scenario=%s | seed=%s | batch=%s | presentation=%s | min_reps=%s | eval_s=%.4f | total_s=%.2f | folded=%d folded_triggers=%d ui_suppressed=%d | score=%s",
+                os.date("%Y-%m-%dT%H:%M:%S"), job.name, job.sc.seed or "?", tostring(job.batch),
+                tostring(BalatroFast.config.presentation), tostring(BalatroFast.config.min_reps_to_batch),
+                last.seconds, now() - s.t0, last.folded, last.folded_reps, last.suppressed,
+                fmt_chips(G.GAME.chips))
+            log_line(line)
+            s.results[#s.results + 1] = { job = job, last = last, total = now() - s.t0 }
+            s.i = s.i + 1
+            s.phase, s.phase_t = "ready", now()
+        elseif now() - s.phase_t > 240 then
+            finish(s, "Bench aborted: hand did not finish in 240s.")
+            return true
+        end
+        return false
+    end
+    return true
+end
+
+-- names: list of scenario names (suite repeats each with batching off, then on)
+function M.start(names, opts)
     opts = opts or {}
-    local scenarios = BalatroFast.bench_scenarios
-    local sc = scenarios[name]
-    if not sc then return "Unknown scenario: " .. tostring(name), "ERROR" end
-    if sc.needs_cryptid and not (SMODS.Mods and SMODS.Mods.Cryptid) then
-        return "Scenario needs Cryptid: " .. name, "ERROR"
+    BalatroFast.ui = BalatroFast.ui or { status = "" }
+    if M.state then return false, "Bench already running." end
+    local ok, why = M.in_blind()
+    if not ok then return false, why end
+    for _, n in ipairs(names) do
+        local a, sc = M.available(n)
+        if not a then return false, sc end
     end
-    if opts.batch ~= nil then
-        BalatroFast.config.enable_batching = opts.batch
+    local jobs = {}
+    local batches = opts.batch == nil and { false, true } or { opts.batch }
+    for _, b in ipairs(batches) do
+        for _, n in ipairs(names) do
+            jobs[#jobs + 1] = { name = n, sc = BalatroFast.bench_scenarios[n], batch = b }
+        end
     end
-    local prev = BalatroFast.config.presentation
-    if opts.instant_ui then BalatroFast.config.presentation = "instant" end
+    M.state = {
+        jobs = jobs, i = 1, phase = "ready", phase_t = now(), results = {},
+        restore_batch = BalatroFast.config.enable_batching,
+    }
+    G.E_MANAGER:add_event(Event({ trigger = "condition", blocking = false, blockable = false, func = step }), "other")
+    return true, string.format("Bench started: %d runs. Log: %s", #jobs, M.bench_log_path())
+end
 
-    local result, err = M.play_scenario_hand(sc)
-    BalatroFast.config.presentation = prev
+-- Config-tab button entry: closes the menu (the game is paused behind it) and starts.
+function M.start_from_ui(which)
+    local names = (which == "suite" or which == nil) and M.suite_names or { which }
+    local ok, msg = M.in_blind()
+    if not ok then return false, msg end
+    local started, smsg = M.start(names, {})
+    if started and G.OVERLAY_MENU and G.FUNCS.exit_overlay_menu then G.FUNCS.exit_overlay_menu() end
+    if started then M.notify("Batchy bench running...") end
+    return started, smsg
+end
 
-    if not result then return err or "bench failed", "ERROR" end
-    local line = string.format(
-        "%s | scenario=%s | seed=%s | batch=%s | score_time_s=%.4f",
-        os.date("%Y-%m-%dT%H:%M:%S"),
-        name,
-        sc.seed or "?",
-        tostring(result.batching),
-        result.seconds
-    )
-    log_line(line)
-    return line .. "\nLog: " .. M.bench_log_path(), "INFO"
+-- Console entry (DebugPlus). opts.batch nil => off then on.
+function M.run_named(name, opts)
+    local ok, msg = M.start({ name }, opts or {})
+    if not ok then return msg, "ERROR" end
+    return msg, "INFO"
 end
 
 function M.run_suite(opts)
-    opts = opts or {}
-    local names = { "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain" }
-    local out = {}
-    for _, on in ipairs({ false, true }) do
-        for _, n in ipairs(names) do
-            local msg, lvl = M.run_named(n, { batch = on, instant_ui = true })
-            out[#out + 1] = msg
-        end
-    end
-    return table.concat(out, "\n"), "INFO"
+    local ok, msg = M.start(M.suite_names, opts or {})
+    if not ok then return msg, "ERROR" end
+    return msg, "INFO"
 end
 
 function M.list()

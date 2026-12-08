@@ -1,0 +1,125 @@
+-- Loads the real balatro_fast.lua with a stubbed Steamodded/game and exercises the config tab,
+-- bench buttons and the runner state machine.
+return function(T)
+    local check = T.check
+    local root = T.root
+
+    local events = {}
+    local played = 0
+    _G.percent, _G.percent_delta = 0, 0.08
+    _G.hand_chips, _G.mult = 0, 0
+    _G.SMODS = {
+        current_mod = { path = root, config = {} },
+        load_file = function(rel) return loadfile(root .. rel) end,
+        score_card = function() end,
+        Mods = { Cryptid = {} },
+        create_card = function(a) return { key = a.key, ability = { extra = {} }, add_to_deck = function() end, remove = function() end } end,
+    }
+    local jokers_added, cards_added = {}, {}
+    _G.G = {
+        C = { FILTER = {}, UI = { TEXT_LIGHT = {} }, BLUE = {}, GREEN = {}, CLEAR = {} },
+        UIT = { ROOT = "ROOT", R = "R", C = "C", T = "T", B = "B", O = "O" },
+        STAGES = { RUN = "run" }, STAGE = "main_menu",
+        STATES = { SELECTING_HAND = 1, HAND_PLAYED = 2 }, STATE = 1,
+        FUNCS = {},
+        GAME = { blind = { chips = 0 }, current_round = {}, chips = 0, pseudorandom = {} },
+        P_CENTERS = { c_base = {}, j_jolly = {}, j_hack = {}, j_cry_loopy = {}, j_greedy_joker = {}, j_smiley = {}, j_scholar = {}, j_fibonacci = {}, j_even_steven = {}, m_glass = {}, e_polychrome = {} },
+        P_CARDS = setmetatable({}, { __index = function() return {} end }),
+        jokers = { cards = {}, config = { card_limit = 5 }, emplace = function(self, c) self.cards[#self.cards + 1] = c end },
+        hand = { cards = {}, highlighted = {}, config = { card_limit = 8 },
+                 add_to_highlighted = function(self, c) self.highlighted[#self.highlighted + 1] = c end },
+        play = {},
+        E_MANAGER = { add_event = function(_, ev) events[#events + 1] = ev end },
+    }
+    function Event(t) return t end
+    function create_toggle(a) return { n = "R", kind = "toggle", label = a.label, w = a.w } end
+    function create_option_cycle(a) return { n = "R", kind = "cycle", label = a.label, options = a.options, cb = a.opt_callback } end
+    function UIBox_button(a) return { n = "C", kind = "button", label = a.label[1], id = a.id, ref_table = a.ref_table, minw = a.minw } end
+    function create_playing_card(init)
+        local c = { init = init, remove = function() end, set_edition = function() end, set_seal = function() end }
+        G.hand.cards[#G.hand.cards + 1] = c
+        return c
+    end
+    G.FUNCS.exit_overlay_menu = function() G.OVERLAY_MENU = nil end
+    G.FUNCS.evaluate_play = function() end
+    G.FUNCS.play_cards_from_highlighted = function()
+        played = played + 1
+        G.STATE = G.STATES.HAND_PLAYED
+        G.FUNCS.evaluate_play()
+        G.GAME.chips = 12345
+        G.STATE = G.STATES.SELECTING_HAND
+    end
+    local logged = {}
+    _G.sendInfoMessage = function(m) logged[#logged + 1] = m end
+
+    local f, err = loadfile(root .. "balatro_fast.lua")
+    check(f ~= nil, "balatro_fast.lua parses: " .. tostring(err))
+    if not f then return end
+    f()
+    check(BalatroFast.config.min_reps_to_batch == 2, "default min repetitions is 2")
+    check(BalatroFast.bench_scenarios.scaled_loopy ~= nil, "scaled_loopy scenario registered")
+    local sc = BalatroFast.bench_scenarios.scaled_loopy
+    check(sc.joker_vars.j_cry_loopy.extra.retrigger == 40, "Loopy scaled to its cap (40)")
+
+    -- config tab: narrow layout, six bench buttons, short help rows
+    local tab = SMODS.current_mod.config_tab()
+    local buttons, texts, widest = {}, {}, 0
+    local function walk(n)
+        if type(n) ~= "table" then return end
+        if n.kind == "button" then buttons[#buttons + 1] = n end
+        if n.config and n.config.text then
+            texts[#texts + 1] = n.config.text
+            widest = math.max(widest, #n.config.text * (n.config.scale or 0.3))
+        end
+        for _, c in ipairs(n.nodes or {}) do walk(c) end
+        if n.kind == nil and n.n == nil then for _, c in ipairs(n) do walk(c) end end
+    end
+    walk(tab)
+    check(#buttons == 6, "six bench buttons present (got " .. #buttons .. ")")
+    local ids = {}
+    for _, b in ipairs(buttons) do ids[b.id] = b.ref_table.scenario end
+    for _, want in ipairs({ "light_pair_jolly", "medium_hack_red", "heavy_cryptid_retrigger", "pathological_canvas_chain", "scaled_loopy", "suite" }) do
+        check(ids[want] == want, "button wired for " .. want)
+    end
+    local maxlen = 0
+    for _, t in ipairs(texts) do maxlen = math.max(maxlen, #t) end
+    check(maxlen <= 46, "help text rows are short (longest " .. maxlen .. " chars)")
+    check(widest <= 14, "widest text row estimate fits the modal (" .. widest .. ")")
+
+    -- buttons outside a run / blind give an on-screen status message
+    local btn = G.FUNCS.balatro_fast_bench_btn
+    btn({ config = { ref_table = { scenario = "suite" }, id = "suite" } })
+    check(BalatroFast.ui.status:find("Not in a run"), "not in a run => clear message: " .. tostring(BalatroFast.ui.status))
+    G.STAGE = "run"; G.STATE = G.STATES.HAND_PLAYED
+    btn({ config = { ref_table = { scenario = "suite" } } })
+    check(BalatroFast.ui.status:find("Not in a blind"), "not in a blind => clear message: " .. tostring(BalatroFast.ui.status))
+    check(#events == 0 and BalatroFast.bench_runner.state == nil, "nothing started when not in a blind")
+
+    -- in a blind: single scenario runs batch off then on, and finishes
+    G.STATE = G.STATES.SELECTING_HAND
+    G.OVERLAY_MENU = {}
+    btn({ config = { ref_table = { scenario = "light_pair_jolly" } } })
+    check(G.OVERLAY_MENU == nil, "overlay menu closed so the game un-pauses")
+    check(#events == 1 and BalatroFast.bench_runner.state ~= nil, "bench state machine registered")
+    local guard = 0
+    while BalatroFast.bench_runner.state and guard < 50 do
+        guard = guard + 1
+        if events[1].func() then break end
+    end
+    check(played == 2, "light scenario played twice (off, on) - got " .. played)
+    check(BalatroFast.config.enable_batching == true, "batching setting restored after bench")
+    check(BalatroFast.ui.status:find("Bench done"), "completion status: " .. tostring(BalatroFast.ui.status))
+    local lines = 0
+    for _, l in ipairs(logged) do if l:find("bench:", 1, true) and l:find("scenario=light_pair_jolly", 1, true) then lines = lines + 1 end end
+    check(lines == 2, "two bench lines logged (got " .. lines .. ")")
+    check(BalatroFast.hand_seq == 2, "evaluate_play hook counted two hands")
+
+    -- console path rejects outside a blind
+    G.STATE = G.STATES.HAND_PLAYED
+    local msg, lvl = BalatroFast.bench_runner.run_named("scaled_loopy", {})
+    check(lvl == "ERROR" and msg:find("Not in a blind"), "console run outside blind errors clearly")
+    -- cryptid-only scenario without Cryptid
+    G.STATE = G.STATES.SELECTING_HAND; SMODS.Mods = {}
+    msg, lvl = BalatroFast.bench_runner.run_named("scaled_loopy", {})
+    check(lvl == "ERROR" and msg:find("needs Cryptid"), "Cryptid scenario without Cryptid errors clearly")
+end

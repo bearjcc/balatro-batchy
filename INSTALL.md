@@ -35,7 +35,7 @@ Optional: install **DebugPlus** for console bench commands (`bfast_bench`).
 From the repo root on a machine with LuaJIT:
 
 ```bash
-.tools/LuaJIT-2.1/src/luajit tests/run.lua
+luajit /abs/path/to/tests/run.lua
 ```
 
 Or use system `luajit` if installed.

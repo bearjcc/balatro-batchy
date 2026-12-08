@@ -27,11 +27,13 @@ function M.purity_rank(p)
     return r[p] or 99
 end
 
-function M.can_batch_card(card, context)
-    if not card or not card.config or not card.config.center then return false end
-    local entry = M.get(card.config.center.key)
+-- Can an effect owned by registry key `key` be folded in the given scoring context?
+function M.can_batch_key(key, context)
+    if not key then return false end
+    local entry = M.get(key)
     if not entry then return false end
     if entry.purity == "ordered" or entry.purity == "sampled" then return false end
+    context = context or {}
     local c = ctx_name(context)
     if entry.contexts[c] == true then return true end
     if entry.contexts.joker_main and (context.joker_main or context.main_scoring) then return true end
@@ -41,16 +43,9 @@ function M.can_batch_card(card, context)
     return entry.purity == "pure" and next(entry.contexts) == nil
 end
 
-function M.can_fold_effect(effect, key, card)
-    if not M.can_batch_card(card or effect.card or effect.juice_card, BalatroFast and BalatroFast._fold_context or {}) then
-        return false
-    end
-    local foldable = {
-        chip_mod = true, mult_mod = true, h_chips = true, h_mult = true,
-        x_mult = true, xmult = true, Xmult_mod = true, x_chips = true, xchips = true, Xchip_mod = true,
-        emult = true, echips = true, Emult_mod = true, Echip_mod = true,
-    }
-    return foldable[key] == true
+function M.can_batch_card(card, context)
+    if not card or not card.config or not card.config.center then return false end
+    return M.can_batch_key(card.config.center.key, context)
 end
 
 return M

@@ -14,6 +14,8 @@ local FOLDABLE_KEYS = {
     xmult = { t = "mult", k = "mul" },
     Xmult_mod = { t = "mult", k = "mul" },
     x_chips = { t = "chips", k = "mul" },
+    Xmult = { t = "mult", k = "mul" },
+    x_mult_mod = { t = "mult", k = "mul" },
     xchips = { t = "chips", k = "mul" },
     Xchip_mod = { t = "chips", k = "mul" },
     emult = { t = "mult", k = "pow" },
@@ -26,7 +28,7 @@ local SCAN_SECTIONS = { "playing_card", "enhancement", "edition", "seals", "joke
 
 local ORDERED_SCORE_KEYS = {
     "chip_mod", "chips", "h_chips", "mult_mod", "mult", "h_mult",
-    "x_chips", "xchips", "Xchip_mod", "x_mult", "xmult", "Xmult_mod",
+    "x_chips", "xchips", "Xchip_mod", "x_mult", "xmult", "Xmult", "x_mult_mod", "Xmult_mod",
     "emult", "Emult_mod", "echips", "Echip_mod",
 }
 
@@ -82,6 +84,7 @@ function M.fold_block(ops, times, chips0, mult0)
     local chips, mult = Num.to(chips0), Num.to(mult0)
 
     if pow.chips or pow.mult then
+        if times * #ops > 100000 then return nil end
         return M.unfold_block(ops, times, chips0, mult0)
     end
 
@@ -98,46 +101,105 @@ function M.unfold_block(ops, times, chips0, mult0)
     return chips, mult
 end
 
-local function card_from_effect(effect, fallback)
-    if not effect then return fallback end
-    return effect.card or effect.juice_card or effect.message_card or fallback
+local IGNORABLE = {
+    message = true, colour = true, card = true, juice_card = true, message_card = true,
+    scored_card = true, focus = true, remove_default_message = true, no_juice = true,
+    sound = true, volume = true, pitch = true, instant = true, edition = true,
+    chip_message = true, mult_message = true, xchip_message = true, xmult_message = true,
+    dollar_message = true, retrigger_juice = true, retrigger_flag = true, delay = true,
+    silent = true, message_colour = true,
+}
+
+-- Keys that mean "this effect does something besides chips/mult" when SMODS is absent (tests).
+local FALLBACK_SIDE_EFFECT = {
+    p_dollars = true, dollars = true, h_dollars = true, score = true, h_score = true,
+    xscore = true, x_score = true, swap = true, balance = true, saved = true, remove = true,
+    debuff = true, level_up = true, func = true, extra = true, add_to_hand = true,
+    remove_from_hand = true, return_to_hand = true, stay_flipped = true, cards_to_draw = true,
+    modify = true, post = true, effect = true, pre_func = true,
+}
+
+local calc_cache, calc_cache_n = nil, -1
+local function calc_key_set()
+    local keys = SMODS and SMODS.calculation_keys
+    if type(keys) ~= "table" or #keys == 0 then return nil end
+    if calc_cache_n ~= #keys then
+        calc_cache = {}
+        for _, k in ipairs(keys) do calc_cache[k] = true end
+        calc_cache_n = #keys
+    end
+    return calc_cache
 end
 
-local function scan_effect_table(effect, owner_card, ctx, allowlist, ops, reject)
-    if type(effect) ~= "table" then return end
-    local src = card_from_effect(effect, owner_card)
-    if src and src.config and src.config.center and not allowlist.can_batch_card(src, ctx) then
-        reject[1] = true
-    end
-    for _, key in ipairs(ORDERED_SCORE_KEYS) do
-        local amt = effect[key]
-        local spec = FOLDABLE_KEYS[key]
-        if spec and amt ~= nil and (type(amt) == "number" or Num.is_big(amt)) then
-            ops[#ops + 1] = { t = spec.t, k = spec.k, v = amt, key = key }
-        end
-    end
-    for _, bad in ipairs({ "swap", "balance", "func", "level_up" }) do
-        if effect[bad] then reject[1] = true end
-    end
-end
-
-function M.extract_ops_from_effects(effects, scored_card, ctx, allowlist)
-    local ops = {}
-    local reject = { false }
-
-    for _, effect_table in ipairs(effects) do
-        for _, tk in ipairs(SCAN_SECTIONS) do
-            local sub = effect_table[tk]
-            if sub then
-                local owner = scored_card
-                if tk == "jokers" and sub.card then owner = sub.card end
-                scan_effect_table(sub, owner, ctx, allowlist, ops, reject)
+-- Scan one effect table (the value of a section such as `playing_card` or `jokers`).
+-- Returns false + reason when the table does something a fold would drop.
+local function scan_effect_table(effect, ops)
+    local calc = calc_key_set()
+    local found = {}
+    for k, v in pairs(effect) do
+        if not IGNORABLE[k] then
+            local spec = FOLDABLE_KEYS[k]
+            if spec and (not calc or calc[k]) then
+                if type(v) == "number" or Num.is_big(v) then
+                    found[k] = v
+                else
+                    return false, "non-numeric " .. tostring(k)
+                end
+            elseif calc then
+                if calc[k] and not spec then return false, "side effect key " .. tostring(k) end
+            elseif FALLBACK_SIDE_EFFECT[k] then
+                return false, "side effect key " .. tostring(k)
             end
         end
     end
+    for _, key in ipairs(ORDERED_SCORE_KEYS) do
+        local amt = found[key]
+        if amt ~= nil then
+            local spec = FOLDABLE_KEYS[key]
+            ops[#ops + 1] = { t = spec.t, k = spec.k, v = amt, key = key }
+        end
+    end
+    return true
+end
 
-    if reject[1] then return nil end
-    if #ops == 0 then return nil end
+local function center_key(card)
+    return card and card.config and card.config.center and card.config.center.key
+end
+
+-- Registry key that vouches for the effects in `section`. nil => cannot be vouched for.
+function M.source_key(section, effect, scored_card)
+    local owner = effect.card or effect.scored_card or scored_card
+    if section == "playing_card" or section == "enhancement" then
+        local k = center_key(owner)
+        if k == "c_base" then return "c_base" end
+        return k
+    elseif section == "edition" then
+        return owner and owner.edition and owner.edition.key
+    elseif section == "seals" then
+        return owner and owner.seal and (tostring(owner.seal):lower() .. "_seal")
+    elseif section == "jokers" or section == "individual" then
+        return center_key(effect.card)
+    end
+    return nil
+end
+
+-- Returns ops, or nil plus a short reason why the block cannot be folded.
+function M.extract_ops_from_effects(effects, scored_card, ctx, allowlist)
+    local ops = {}
+    for _, effect_table in ipairs(effects) do
+        for _, section in ipairs(SCAN_SECTIONS) do
+            local sub = effect_table[section]
+            if type(sub) == "table" then
+                local key = M.source_key(section, sub, scored_card)
+                if key ~= "c_base" and not allowlist.can_batch_key(key, ctx) then
+                    return nil, "not allowlisted: " .. tostring(key or (section .. "?"))
+                end
+                local ok, why = scan_effect_table(sub, ops)
+                if not ok then return nil, why .. " (" .. tostring(key) .. ")" end
+            end
+        end
+    end
+    if #ops == 0 then return nil, "no scoring ops" end
     return ops
 end
 

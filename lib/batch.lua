@@ -1,8 +1,62 @@
-local fold_math = nil
-local allowlist = nil
-local guards = nil
-local presentation = nil
-local block_fold = nil
+local fold_math, allowlist, guards, presentation, block_fold
+
+local function now()
+    if love and love.timer and love.timer.getTime then return love.timer.getTime() end
+    return os.clock()
+end
+
+local function log(msg)
+    if type(sendInfoMessage) == "function" then
+        sendInfoMessage(msg, "BalatroFast")
+    else
+        print("[BalatroFast] " .. msg)
+    end
+end
+
+local function new_stats()
+    return { scored = 0, multi = 0, candidates = 0, folded = 0, folded_reps = 0, suppressed = 0, rejects = {} }
+end
+
+local function reject_summary(rejects)
+    local parts = {}
+    for why, n in pairs(rejects) do parts[#parts + 1] = why .. " x" .. n end
+    table.sort(parts)
+    if #parts == 0 then return "none" end
+    return table.concat(parts, "; ")
+end
+
+function BalatroFast.hand_summary(st, cfg, seconds)
+    return string.format(
+        "hand: scored_cards=%d multi_trigger=%d fold_candidates=%d folded=%d (triggers folded=%d) ui_suppressed=%d | batching=%s presentation=%s min_reps=%s | eval=%.4fs | not folded: %s",
+        st.scored, st.multi, st.candidates, st.folded, st.folded_reps, st.suppressed,
+        tostring(cfg.enable_batching), tostring(cfg.presentation), tostring(cfg.min_reps_to_batch),
+        seconds or 0, reject_summary(st.rejects))
+end
+
+-- Wrap G.FUNCS.evaluate_play once: per-hand stats, one summary line, timing.
+function BalatroFast.hook_evaluate_play()
+    if BalatroFast._eval_hooked then return true end
+    if not (G and G.FUNCS and G.FUNCS.evaluate_play) then return false end
+    BalatroFast._eval_hooked = true
+    local orig = G.FUNCS.evaluate_play
+    BalatroFast.hand_seq = BalatroFast.hand_seq or 0
+    G.FUNCS.evaluate_play = function(...)
+        local st = new_stats()
+        BalatroFast.stats = st
+        local t0 = now()
+        local ret = orig(...)
+        local dt = now() - t0
+        BalatroFast.stats = nil
+        BalatroFast.hand_seq = BalatroFast.hand_seq + 1
+        st.seconds = dt
+        st.seq = BalatroFast.hand_seq
+        st.summary = BalatroFast.hand_summary(st, BalatroFast.config, dt)
+        BalatroFast.last_hand = st
+        if BalatroFast.config.log_hands ~= false then log(st.summary) end
+        return ret
+    end
+    return true
+end
 
 function BalatroFast.batch_install(lib)
     fold_math = lib.fold_math
@@ -12,15 +66,11 @@ function BalatroFast.batch_install(lib)
     block_fold = lib.block_fold
 
     BalatroFast._orig_score_card = SMODS.score_card
-    BalatroFast._orig_calc_effect = SMODS.calculate_individual_effect
-
-    SMODS.calculate_individual_effect = presentation.wrap_calculate_effect(
-        BalatroFast._orig_calc_effect,
-        BalatroFast.config
-    )
+    BalatroFast.hook_evaluate_play()
 
     SMODS.score_card = function(card, context)
-        if not BalatroFast.config.enable_batching then
+        BalatroFast.hook_evaluate_play() -- lazy: G.FUNCS may not have existed at mod load
+        if not presentation.folding_enabled(BalatroFast.config) then
             return BalatroFast._orig_score_card(card, context)
         end
         if not guards.copy_depth_ok(context) or not guards.joker_retrigger_depth_ok(context) then
@@ -30,89 +80,147 @@ function BalatroFast.batch_install(lib)
     end
 end
 
+-- Apply a folded block to the running totals. Returns false if the block cannot be folded.
 function BalatroFast.apply_folded_block(ops, times, scored_card)
-    local c0, m0 = hand_chips, mult
-    local fc, fm = block_fold.fold_block(ops, times, c0, m0)
+    local fc, fm = block_fold.fold_block(ops, times, hand_chips, mult)
     if not fc then return false end
     hand_chips = mod_chips(fc)
     mult = mod_mult(fm)
-    if presentation.summarise then
-        presentation.summarise("Folded block", times)
+    -- Steamodded keeps its own running copy of each scoring parameter; keep it in sync or the
+    -- next unfolded effect would be computed from a stale total.
+    local params = SMODS and SMODS.Scoring_Parameters
+    if params then
+        if params.chips then params.chips.current = hand_chips end
+        if params.mult then params.mult.current = mult end
     end
+    presentation.after_fold(BalatroFast.config, times, scored_card)
     return true
 end
 
+local function first_effect(t)
+    if t then
+        local _, eff = next(t)
+        return eff
+    end
+end
+
+-- Same control flow as SMODS.score_card (Steamodded 26.x), plus:
+--  * if the card's whole evaluation block is allowlisted and repeats >= min_reps times, the
+--    repetitions are folded into one exact step (no per-trigger UI at all);
+--  * otherwise, for multi-trigger blocks that still run, per-trigger UI is silenced when
+--    skip_per_trigger_ui is on;
+--  * blocks that cannot be folded run in exactly the vanilla order.
 function BalatroFast.score_card_batched(card, context)
-    local reps = { 1 }
-    local j = 1
+    local cfg = BalatroFast.config
+    local st = BalatroFast.stats
+    local min_r = math.max(2, tonumber(cfg.min_reps_to_batch) or 2)
+    local suppress_ok = presentation.ui_suppression_enabled(cfg)
+    local restore = nil
+
+    local debuffed = context.debuffed_calculation
+    local ind_k = debuffed and "debuffed_individual" or "individual"
+    local rep_k = debuffed and "debuffed_repetition" or "repetition"
+    local main_k = debuffed and "debuffed_main_scoring" or "main_scoring"
+
     BalatroFast._fold_context = context
+    if st then st.scored = st.scored + 1 end
 
-    while j <= #reps do
-        card.repetition_trigger = j > 1 and j - 1
-        if reps[j] ~= 1 then
-            local _, eff = next(reps[j])
-            while eff and eff.retrigger_flag do
-                SMODS.calculate_effect(eff, eff.card)
-                j = j + 1
-                _, eff = reps[j] and next(reps[j])
-            end
-            if eff then SMODS.calculate_effect(eff, eff.card) end
-            percent = (percent or 0) + (percent_delta or 0.08)
-        end
+    local ok, err = pcall(function()
+        local reps = { 1 }
+        local j = 1
 
-        if context.debuffed_calculation then context.debuffed_main_scoring = true
-        else context.main_scoring = true end
-
-        local effects = { eval_card(card, context) }
-        SMODS.calculate_quantum_enhancements(card, effects, context)
-        context.main_scoring = nil
-        context.debuffed_main_scoring = nil
-
-        if context.debuffed_calculation then context.debuffed_individual = true
-        else context.individual = true end
-        context.other_card = card
-
-        if next(effects) then
-            SMODS.calculate_card_areas("jokers", context, effects, { main_scoring = true })
-            SMODS.calculate_card_areas("individual", context, effects, { main_scoring = true })
-        end
-
-        local flags = { calculated = true }
-        local folded_fast = false
-
-        if reps[j] == 1 then
-            if context.debuffed_calculation then context.debuffed_repetition = true
-            else context.repetition = true end
+        local function compute_reps(effects)
+            context[ind_k] = nil
+            context[rep_k] = true
             context.card_effects = effects
             SMODS.calculate_repetitions(card, context, reps)
-            context.repetition = nil
-            context.debuffed_repetition = nil
+            context[rep_k] = nil
             context.card_effects = nil
+            if st and #reps > 1 then st.multi = st.multi + 1 end
+        end
 
-            local times = #reps
-            local min_r = BalatroFast.config.min_reps_to_batch or 4
-            local ops = block_fold.extract_ops_from_effects(effects, card, context, allowlist)
-            if times >= min_r and ops and BalatroFast.apply_folded_block(ops, times, card) then
-                folded_fast = true
-                j = #reps + 1
+        local function start_suppression()
+            if suppress_ok and not restore and #reps >= min_r then
+                restore = presentation.suppress_begin()
+                if st then st.suppressed = st.suppressed + 1 end
             end
         end
 
-        if not folded_fast then
-            flags = SMODS.trigger_effects(effects, card)
-        end
+        while j <= #reps do
+            card.repetition_trigger = j > 1 and j - 1
+            if reps[j] ~= 1 then
+                local eff = first_effect(reps[j])
+                while eff and eff.retrigger_flag do
+                    SMODS.calculate_effect(eff, eff.card)
+                    j = j + 1
+                    eff = first_effect(reps[j])
+                end
+                if eff then SMODS.calculate_effect(eff, eff.card) end
+                percent = (percent or 0) + (percent_delta or 0.08)
+            end
 
-        context.individual = nil
-        context.debuffed_individual = nil
-        if not folded_fast then
-            j = j + (flags.calculated and 1 or #reps)
-        end
-        context.other_card = nil
-        card.lucky_trigger = nil
-    end
+            context[main_k] = true
+            local effects = { eval_card(card, context) }
+            SMODS.calculate_quantum_enhancements(card, effects, context)
+            context[main_k] = nil
+            context[ind_k] = true
+            context.other_card = card
 
-    card.repetition_trigger = nil
+            if next(effects) then
+                SMODS.calculate_card_areas("jokers", context, effects, { main_scoring = true })
+                SMODS.calculate_card_areas("individual", context, effects, { main_scoring = true })
+            end
+
+            local folded, pre_reps, reject = false, false, nil
+            local ops
+            if reps[j] == 1 then
+                ops, reject = block_fold.extract_ops_from_effects(effects, card, context, allowlist)
+                if ops then
+                    -- repetitions are needed before deciding; the block is foldable so the
+                    -- vanilla "trigger first" order does not matter for it
+                    compute_reps(effects)
+                    pre_reps = true
+                    if st then st.candidates = st.candidates + 1 end
+                    if #reps >= min_r and BalatroFast.apply_folded_block(ops, #reps, card) then
+                        folded = true
+                        if st then
+                            st.folded = st.folded + 1
+                            st.folded_reps = st.folded_reps + #reps
+                        end
+                    end
+                    context[ind_k] = true
+                end
+            end
+
+            if folded then
+                context[ind_k] = nil
+                j = #reps + 1
+            else
+                if pre_reps then start_suppression() end
+                local flags = SMODS.trigger_effects(effects, card)
+                context[ind_k] = nil
+                if reps[j] == 1 and flags.calculated and not pre_reps then
+                    compute_reps(effects)
+                    if #reps >= min_r then
+                        if st then
+                            local why = reject or "no scoring ops"
+                            st.rejects[why] = (st.rejects[why] or 0) + 1
+                        end
+                        start_suppression()
+                    end
+                end
+                j = j + (flags.calculated and 1 or #reps)
+            end
+            context.other_card = nil
+            card.lucky_trigger = nil
+        end
+        card.repetition_trigger = nil
+    end)
+
+    if restore then restore() end
     BalatroFast._fold_context = nil
+    card.repetition_trigger = nil
+    if not ok then error(err, 0) end
 end
 
 return {}

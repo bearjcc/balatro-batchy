@@ -1,36 +1,64 @@
+-- Presentation policy for batched scoring.
+--   instant : folded blocks emit no per-trigger UI; one hand-text update with the new totals
+--   summary : as instant, plus one "xN" pop on the scored card per folded block
+--   full    : no folding at all (vanilla per-trigger animation)
+-- skip_per_trigger_ui additionally silences the per-trigger UI of multi-trigger blocks that
+-- could not be folded (so lag from non-allowlisted jokers is cut too). It only ever applies to
+-- blocks with at least `min_reps_to_batch` triggers, regardless of the game's own animation
+-- setting.
 local M = {}
 
-function M.should_skip_per_trigger(cfg)
-    if not cfg then return false end
-    if cfg.presentation == "full" then return false end
-    if cfg.presentation == "summary" then return false end
-    if cfg.skip_per_trigger_ui then return true end
-    if cfg.presentation == "instant" then return true end
-    if Talisman and Talisman.config and Talisman.config.no_anims then return true end
-    return false
+function M.folding_enabled(cfg)
+    if not cfg or not cfg.enable_batching then return false end
+    return cfg.presentation ~= "full"
 end
 
-function M.wrap_calculate_effect(orig, cfg)
-    return function(effect, scored_card, from_edition, pre_jokers)
-        local skip = M.should_skip_per_trigger(cfg) and BalatroFast and BalatroFast.batch_session
-        if skip then
-            local saved = SMODS.no_resolve
-            SMODS.no_resolve = true
-            local ret = orig(effect, scored_card, from_edition, pre_jokers)
-            SMODS.no_resolve = saved
-            return ret
+function M.ui_suppression_enabled(cfg)
+    if not M.folding_enabled(cfg) then return false end
+    return cfg.skip_per_trigger_ui ~= false
+end
+
+-- Swap the per-trigger UI entry points for no-ops until the returned function is called.
+-- Score-only update_hand_text calls are merged and replayed once on restore.
+function M.suppress_begin()
+    local orig_ces, orig_uht = _G.card_eval_status_text, _G.update_hand_text
+    local pending
+    local active = true
+
+    local function quiet_ces() end
+    local function merged_uht(conf, vals)
+        if type(vals) ~= "table" then return end
+        for k in pairs(vals) do
+            if k ~= "chips" and k ~= "mult" then
+                if orig_uht then return orig_uht(conf, vals) end
+                return
+            end
         end
-        return orig(effect, scored_card, from_edition, pre_jokers)
+        pending = pending or {}
+        for k, v in pairs(vals) do
+            if v then pending[k] = v end
+        end
+    end
+    _G.card_eval_status_text = quiet_ces
+    _G.update_hand_text = merged_uht
+
+    return function()
+        if not active then return end
+        active = false
+        _G.card_eval_status_text = orig_ces
+        _G.update_hand_text = orig_uht
+        if pending and orig_uht then orig_uht({ delay = 0 }, pending) end
     end
 end
 
-function M.summarise(label, times)
-    if not label or not times or times <= 1 then return end
-    if not G or not G.E_MANAGER then return end
-    if BalatroFast and BalatroFast.config and BalatroFast.config.presentation ~= "summary" then return end
-    local msg = label .. " x" .. tostring(times)
-    if card_eval_status_text and G.hand and G.hand.cards[1] then
-        card_eval_status_text(G.hand.cards[1], "extra", nil, nil, nil, { message = msg, colour = G.C.FILTER })
+-- Called after a folded block has been applied to the running totals.
+function M.after_fold(cfg, times, scored_card)
+    if _G.update_hand_text and _G.hand_chips ~= nil and _G.mult ~= nil then
+        _G.update_hand_text({ delay = 0 }, { chips = _G.hand_chips, mult = _G.mult })
+    end
+    if cfg and cfg.presentation == "summary" and _G.card_eval_status_text and scored_card then
+        _G.card_eval_status_text(scored_card, "extra", nil, nil, nil,
+            { message = "x" .. tostring(times), colour = G and G.C and G.C.FILTER })
     end
 end
 

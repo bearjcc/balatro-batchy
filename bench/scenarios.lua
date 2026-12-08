@@ -1,4 +1,5 @@
--- Named reproducible bench scenarios. Seed is applied via G.GAME.pseudorandom_seed / start_run when possible.
+-- Named reproducible bench scenarios. Seed is written to G.GAME.pseudorandom.seed when applied.
+-- Card specs: rank is the P_CARDS key part (2-9,T,J,Q,K,A), suit is S/H/C/D.
 return {
     light_pair_jolly = {
         label = "light_pair_jolly",
@@ -45,7 +46,9 @@ return {
         },
         played_indices = { 1, 2, 3, 4, 5 },
         joker_vars = {
-            j_cry_mstack = { extra = { retrigger = 5 } },
+            j_cry_mstack = { extra = { retriggers = 5 } },
+            j_cry_iterum = { extra = { repetitions = 3 } },
+            j_cry_chad = { extra = { retriggers = 5 } },
         },
     },
     pathological_canvas_chain = {
@@ -62,8 +65,24 @@ return {
             { rank = "K", suit = "S" },
         },
         played_indices = { 1, 2, 3, 4, 5 },
+    },
+    scaled_loopy = {
+        label = "scaled_loopy",
+        seed = "BFAST5LOOPY",
+        description = "Cryptid Loopy maxed (40 joker retriggers) over 5 allowlisted per-card jokers; diamond flush with red seals + polychrome.",
+        needs_cryptid = true,
+        jokers = { "j_cry_loopy", "j_greedy_joker", "j_smiley", "j_scholar", "j_fibonacci", "j_even_steven" },
+        hand = {
+            { rank = "A", suit = "D", seal = "Red" },
+            { rank = "K", suit = "D", seal = "Red", edition = "e_polychrome" },
+            { rank = "Q", suit = "D" },
+            { rank = "J", suit = "D" },
+            { rank = "8", suit = "D" },
+        },
+        played_indices = { 1, 2, 3, 4, 5 },
         joker_vars = {
-            j_cry_canvas = { extra = { retriggers = 8 } },
+            -- Loopy caps at immutable.limit = 40; gained by selling Jolly Jokers in a real run
+            j_cry_loopy = { extra = { retrigger = 40 } },
         },
     },
 }
