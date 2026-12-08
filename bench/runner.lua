@@ -131,6 +131,8 @@ end
 
 -- Build the scenario in the current blind and make the played cards highlighted.
 function M.apply_scenario(sc)
+    local bad = M.validate(sc)
+    if #bad > 0 then return false, "unknown keys: " .. table.concat(bad, ", ") end
     clear_run_areas()
     if sc.seed and G.GAME.pseudorandom then G.GAME.pseudorandom.seed = sc.seed end
     -- keep the blind unwinnable and hands/discards plentiful so the bench never ends the round
@@ -156,6 +158,29 @@ function M.apply_scenario(sc)
         if c then G.hand:add_to_highlighted(c, true) end
     end
     return true
+end
+
+-- Every key a scenario uses, checked against the running game. Returns a list of problems.
+function M.validate(sc)
+    local bad = {}
+    local seen = {}
+    local function need(tbl, key, what)
+        if key == nil then return end
+        if not (tbl and tbl[key]) and not seen[what .. key] then
+            seen[what .. key] = true
+            bad[#bad + 1] = what .. " " .. tostring(key)
+        end
+    end
+    local centers = G and G.P_CENTERS
+    for _, k in ipairs(sc.jokers or {}) do need(centers, k, "joker") end
+    for _, spec in ipairs(sc.hand or {}) do
+        if spec.enhancement then need(centers, spec.enhancement, "enhancement") end
+        if spec.edition then need(centers, spec.edition, "edition") end
+        if spec.seal and G.P_SEALS then need(G.P_SEALS, spec.seal, "seal") end
+        if G.P_CARDS then need(G.P_CARDS, tostring(spec.suit) .. "_" .. tostring(spec.rank), "card") end
+    end
+    for k in pairs(sc.joker_vars or {}) do need(centers, k, "joker_vars joker") end
+    return bad
 end
 
 function M.available(name)
@@ -263,9 +288,14 @@ function M.start(names, opts)
     if M.state then return false, "Bench already running." end
     local ok, why = M.in_blind()
     if not ok then return false, why end
+    local problems = {}
     for _, n in ipairs(names) do
         local a, sc = M.available(n)
         if not a then return false, sc end
+        for _, b in ipairs(M.validate(sc)) do problems[#problems + 1] = n .. ": " .. b end
+    end
+    if #problems > 0 then
+        return false, "Bench scenario has unknown keys (nothing was changed): " .. table.concat(problems, "; ")
     end
     local jobs = {}
     local batches = opts.batch == nil and { false, true } or { opts.batch }

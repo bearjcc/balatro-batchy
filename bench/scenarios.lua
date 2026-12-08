@@ -110,9 +110,9 @@ return {
     unfoldable_golden_ticket = {
         label = "unfoldable_golden_ticket",
         seed = "BATCHY7GOLD",
-        description = "M Stack x10 on gold cards with Golden Ticket (pays dollars, cannot be folded): checks that skip-per-trigger-UI silences the unfolded blocks and the score still matches.",
+        description = "M Stack x10 on gold cards with Golden Ticket (j_ticket) (pays dollars, cannot be folded): checks that skip-per-trigger-UI silences the unfolded blocks and the score still matches.",
         needs_cryptid = true,
-        jokers = { "j_cry_mstack", "j_golden_ticket", "j_greedy_joker" },
+        jokers = { "j_cry_mstack", "j_ticket", "j_greedy_joker" },
         hand = {
             { rank = "A", suit = "D", enhancement = "m_gold" },
             { rank = "K", suit = "D", enhancement = "m_gold" },

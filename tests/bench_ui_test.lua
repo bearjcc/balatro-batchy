@@ -17,6 +17,11 @@ return function(T)
         create_card = function(a) return { key = a.key, ability = { extra = {} }, add_to_deck = function() end, remove = function() end } end,
     }
     local jokers_added, cards_added = {}, {}
+    local known = {}
+    for line in io.lines(root .. "tests/known_keys.txt") do
+        if line:sub(1, 1) ~= "#" and line ~= "" then known[line] = true end
+    end
+    for k in pairs(known) do G_CENTERS_SEED = G_CENTERS_SEED or {}; G_CENTERS_SEED[k] = {} end
     _G.G = {
         C = { FILTER = {}, UI = { TEXT_LIGHT = {} }, BLUE = {}, GREEN = {}, CLEAR = {} },
         UIT = { ROOT = "ROOT", R = "R", C = "C", T = "T", B = "B", O = "O" },
@@ -24,7 +29,8 @@ return function(T)
         STATES = { SELECTING_HAND = 1, HAND_PLAYED = 2 }, STATE = 1,
         FUNCS = {},
         GAME = { blind = { chips = 0 }, current_round = {}, chips = 0, pseudorandom = {} },
-        P_CENTERS = { c_base = {}, j_jolly = {}, j_hack = {}, j_cry_loopy = {}, j_greedy_joker = {}, j_smiley = {}, j_scholar = {}, j_fibonacci = {}, j_even_steven = {}, m_glass = {}, e_polychrome = {} },
+        P_CENTERS = setmetatable({}, { __index = function(_, k) return G_CENTERS_SEED and G_CENTERS_SEED[k] end }),
+        P_SEALS = { Red = {}, Blue = {}, Gold = {}, Purple = {} },
         P_CARDS = setmetatable({}, { __index = function() return {} end }),
         jokers = { cards = {}, config = { card_limit = 5 }, emplace = function(self, c) self.cards[#self.cards + 1] = c end },
         hand = { cards = {}, highlighted = {}, config = { card_limit = 8 },
@@ -61,6 +67,30 @@ return function(T)
     check(Batchy.bench_scenarios.scaled_loopy ~= nil, "scaled_loopy scenario registered")
     local sc = Batchy.bench_scenarios.scaled_loopy
     check(sc.joker_vars.j_cry_loopy.extra.retrigger == 40, "Loopy scaled to its cap (40)")
+
+    -- every key the scenarios use must exist in the real game (known_keys.txt: vanilla + Cryptid)
+    local ranks = { ["2"] = 1, ["3"] = 1, ["4"] = 1, ["5"] = 1, ["6"] = 1, ["7"] = 1, ["8"] = 1, ["9"] = 1, T = 1, J = 1, Q = 1, K = 1, A = 1 }
+    local suits = { S = 1, H = 1, C = 1, D = 1 }
+    for name, scn in pairs(Batchy.bench_scenarios) do
+        for _, jk in ipairs(scn.jokers or {}) do check(known[jk], "scenario " .. name .. ": joker key exists: " .. jk) end
+        for jk in pairs(scn.joker_vars or {}) do
+            local listed = false
+            for _, x in ipairs(scn.jokers) do if x == jk then listed = true end end
+            check(listed and known[jk], "scenario " .. name .. ": joker_vars key is a listed, real joker: " .. jk)
+        end
+        for i, spec in ipairs(scn.hand or {}) do
+            if spec.enhancement then check(known[spec.enhancement], name .. " card " .. i .. " enhancement exists: " .. spec.enhancement) end
+            if spec.edition then check(known[spec.edition], name .. " card " .. i .. " edition exists: " .. spec.edition) end
+            if spec.seal then check(G.P_SEALS[spec.seal], name .. " card " .. i .. " seal exists: " .. spec.seal) end
+            check(ranks[spec.rank] and suits[spec.suit], name .. " card " .. i .. " rank/suit valid")
+        end
+        check(#Batchy.bench_runner.validate(scn) == 0, "scenario " .. name .. " validates against the (stub) game")
+    end
+    check(Batchy.bench_scenarios.unfoldable_golden_ticket.jokers[2] == "j_ticket", "Golden Ticket uses its real key j_ticket")
+    do
+        local bad = Batchy.bench_runner.validate({ jokers = { "j_golden_ticket", "j_nope" }, hand = { { rank = "2", suit = "S", enhancement = "m_nope" } } })
+        check(#bad == 3, "validate lists every bad key (got " .. #bad .. ": " .. table.concat(bad, ", ") .. ")")
+    end
 
     -- config tab: narrow layout, six bench buttons, short help rows
     local tab = SMODS.current_mod.config_tab()
@@ -145,4 +175,12 @@ return function(T)
     check(mm, "differing scores log MISMATCH")
     check(Batchy.ui.status:find("MISMATCH"), "status line shows MISMATCH: " .. tostring(Batchy.ui.status))
     check(Batchy.bench_runner.state == nil, "bench finished after mismatch run")
+
+    -- unknown keys: refused up front with every bad key named, nothing started
+    G.STAGE = "run"; G.STATE = G.STATES.SELECTING_HAND
+    Batchy.bench_scenarios.__bad = { jokers = { "j_golden_ticket", "j_nope" }, hand = {} }
+    local okb, msgb = Batchy.bench_runner.start({ "__bad" }, {})
+    Batchy.bench_scenarios.__bad = nil
+    check(okb == false and msgb:find("j_golden_ticket", 1, true) and msgb:find("j_nope", 1, true), "start refuses with all bad keys listed: " .. tostring(msgb))
+    check(Batchy.bench_runner.state == nil, "nothing started for a scenario with bad keys")
 end
